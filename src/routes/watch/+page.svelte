@@ -256,7 +256,7 @@
             src="https://www.youtube-nocookie.com/embed/{detail.trailerKey}?autoplay=1&rel=0&modestbranding=1&iv_load_policy=3"
             title="{detail.title} Trailer"
             allow="autoplay; fullscreen; encrypted-media"
-            referrerpolicy="no-referrer"
+            referrerpolicy="strict-origin-when-cross-origin"
             allowfullscreen
           ></iframe>
         </div>
