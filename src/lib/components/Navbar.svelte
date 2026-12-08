@@ -9,24 +9,15 @@
   let searchScope = $state<"all" | "movie" | "tv">("all");
   let searchOpen = $state(false);
   let drawerOpen = $state(false);
-  let lightMode = $state(false);
   let scrolled = $state(false);
   let isDesktop = $state(false);
   let isMaximized = $state(false);
   let searchInput = $state<HTMLInputElement | null>(null);
+  let drawerTouchStartY = 0;
 
-  const isWatchPage = $derived(page.url.pathname.startsWith("/watch"));
   const isHomePage = $derived(page.url.pathname === "/");
 
   $effect(() => {
-    try {
-      const saved = localStorage.getItem("moviebai_theme");
-      if (saved === "light") {
-        lightMode = true;
-        document.documentElement.classList.add("light-mode");
-      }
-    } catch {}
-
     const onScroll = () => {
       scrolled = window.scrollY > 36;
     };
@@ -54,14 +45,6 @@
     };
   });
 
-  function toggleTheme() {
-    lightMode = !lightMode;
-    document.documentElement.classList.toggle("light-mode", lightMode);
-    try {
-      localStorage.setItem("moviebai_theme", lightMode ? "light" : "dark");
-    } catch {}
-  }
-
   function openSearch() {
     drawerOpen = false;
     searchOpen = !searchOpen;
@@ -78,6 +61,17 @@
   function closeOverlays() {
     searchOpen = false;
     drawerOpen = false;
+  }
+
+  function onDrawerTouchStart(event: TouchEvent) {
+    drawerTouchStartY = event.touches[0]?.clientY ?? 0;
+  }
+
+  function onDrawerTouchEnd(event: TouchEvent) {
+    const endY = event.changedTouches[0]?.clientY ?? drawerTouchStartY;
+    if (drawerOpen && endY - drawerTouchStartY < -40) {
+      drawerOpen = false;
+    }
   }
 
   function submitSearch(event: SubmitEvent) {
@@ -157,15 +151,6 @@
       </a>
     </div>
 
-    <div class="of-topbar__logo of-topbar-logo">
-      <a href="/" class="navbar-brand" aria-label="Moviebai Home">
-        <span>MOVIEBAI</span>
-        {#if isWatchPage}
-          <small class="brand-presents">PRESENTS</small>
-        {/if}
-      </a>
-    </div>
-
     <div class="of-topbar__side of-topbar__side--right" data-tauri-drag-region>
       <a
         href="/profile"
@@ -191,25 +176,6 @@
           <circle cx="11" cy="11" r="7" />
           <path d="m20 20-3.8-3.8" />
         </svg>
-      </button>
-
-      <button
-        type="button"
-        class="of-icon-button of-theme-toggle"
-        aria-label={lightMode ? "Switch to dark theme" : "Switch to light theme"}
-        title={lightMode ? "Dark mode" : "Light mode"}
-        onclick={toggleTheme}
-      >
-        {#if lightMode}
-          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-          </svg>
-        {:else}
-          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="4" />
-            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
-          </svg>
-        {/if}
       </button>
 
       {#if isDesktop}
@@ -329,8 +295,15 @@
   </form>
 </div>
 
-<!-- Slide-in Navigation Drawer -->
-<aside id="of-drawer" class="of-drawer" class:is-open={drawerOpen} aria-hidden={!drawerOpen}>
+<!-- Navigation Menu (left drawer on desktop, top swipe sheet on mobile) -->
+<aside
+  id="of-drawer"
+  class="of-drawer"
+  class:is-open={drawerOpen}
+  aria-hidden={!drawerOpen}
+  ontouchstart={onDrawerTouchStart}
+  ontouchend={onDrawerTouchEnd}
+>
   <div class="of-drawer__head">
     <button type="button" class="of-drawer__close" aria-label="Close menu" onclick={closeOverlays}>
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
@@ -365,6 +338,13 @@
       <span>MY LIST {#if appStore.watchlist.length > 0}({appStore.watchlist.length}){/if}</span>
       <span class="drawer-chev">›</span>
     </button>
+    {#if isTauriRuntime()}
+      <button type="button" class="drawer-link" class:is-active={isActive("/downloads")} onclick={() => navTo("/downloads")}>
+        <span class="drawer-dot"></span>
+        <span>DOWNLOADS</span>
+        <span class="drawer-chev">›</span>
+      </button>
+    {/if}
     <button
       type="button"
       class="drawer-link"
@@ -436,9 +416,9 @@
   .of-topbar {
     width: 100%;
     min-height: var(--nav-height);
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: 18px;
     padding: 0 clamp(16px, 3.2vw, 48px);
   }
@@ -459,49 +439,6 @@
     gap: 14px;
   }
 
-  .of-topbar__logo {
-    justify-self: center;
-    text-align: center;
-  }
-
-  .navbar-brand {
-    display: inline-flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    color: rgba(255, 255, 255, 0.96);
-    font-family: Georgia, "Times New Roman", serif;
-    font-size: clamp(1.25rem, 2.05vw, 1.9rem);
-    font-weight: 500;
-    line-height: 1;
-    letter-spacing: 0.24em;
-    text-indent: 0.24em;
-    text-transform: uppercase;
-    transition: text-shadow 280ms ease, opacity 220ms ease;
-  }
-
-  :global(html.light-mode) .of-site-header.is-scrolled .navbar-brand {
-    color: #111827;
-  }
-
-  :global(html.light-mode) .of-site-header.is-scrolled .brand-presents {
-    color: var(--text-muted);
-  }
-
-  .navbar-brand:hover {
-    opacity: 0.85;
-  }
-
-  .brand-presents {
-    margin-top: 4px;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-    font-size: 9px;
-    font-weight: 600;
-    letter-spacing: 0.34em;
-    text-indent: 0.34em;
-    color: rgba(241, 245, 249, 0.78);
-  }
-
   .of-icon-button {
     position: relative;
     width: 42px;
@@ -517,18 +454,9 @@
     transition: color 180ms ease, transform 180ms ease;
   }
 
-  :global(html.light-mode) .of-site-header.is-scrolled .of-icon-button {
-    color: rgba(17, 24, 39, 0.82);
-  }
-
   .of-icon-button:hover,
   .of-icon-button:focus-visible {
     color: #ffffff;
-  }
-
-  :global(html.light-mode) .of-site-header.is-scrolled .of-icon-button:hover,
-  :global(html.light-mode) .of-site-header.is-scrolled .of-icon-button:focus-visible {
-    color: #111827;
   }
 
   .badge-dot {
@@ -821,6 +749,31 @@
       height: 44px;
     }
 
+    .of-drawer {
+      right: 0;
+      width: 100%;
+      height: auto;
+      max-height: calc(100dvh - var(--mobile-tab-height) - env(safe-area-inset-bottom, 0px));
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border-strong);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+      transform: translateY(-108%);
+    }
+
+    .of-drawer.is-open {
+      transform: translateY(0);
+    }
+
+    .of-drawer__head {
+      min-height: var(--nav-height);
+      padding: 0 12px;
+    }
+
+    .of-drawer__nav {
+      padding: 4px 20px 16px;
+      gap: 2px;
+    }
+
     .scope-radio {
       min-height: 44px;
     }
@@ -859,14 +812,6 @@
     }
   }
 
-  @media (max-width: 480px) {
-    .navbar-brand {
-      font-size: clamp(1rem, 4.4vw, 1.25rem);
-      letter-spacing: 0.16em;
-      text-indent: 0.16em;
-    }
-  }
-
   .of-window-controls {
     display: inline-flex;
     align-items: center;
@@ -874,10 +819,6 @@
     margin-left: 6px;
     padding-left: 10px;
     border-left: 1px solid rgba(255, 255, 255, 0.14);
-  }
-
-  :global(html.light-mode) .of-site-header.is-scrolled .of-window-controls {
-    border-left-color: rgba(17, 24, 39, 0.14);
   }
 
   .of-window-btn {
@@ -894,20 +835,10 @@
     transition: background-color 150ms ease, color 150ms ease;
   }
 
-  :global(html.light-mode) .of-site-header.is-scrolled .of-window-btn {
-    color: rgba(17, 24, 39, 0.78);
-  }
-
   .of-window-btn:hover,
   .of-window-btn:focus-visible {
     background: rgba(255, 255, 255, 0.12);
     color: #ffffff;
-  }
-
-  :global(html.light-mode) .of-site-header.is-scrolled .of-window-btn:hover,
-  :global(html.light-mode) .of-site-header.is-scrolled .of-window-btn:focus-visible {
-    background: rgba(17, 24, 39, 0.08);
-    color: #111827;
   }
 
   .of-window-btn--close:hover,

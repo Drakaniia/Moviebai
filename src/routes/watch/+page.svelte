@@ -3,7 +3,13 @@
   import { page } from "$app/state";
   import MediaRow from "$lib/components/MediaRow.svelte";
   import VideoPlayer from "$lib/components/VideoPlayer.svelte";
-  import { rankStreamsByHealth, resolveAllStreams } from "$lib/providers";
+  import { landscapeFullscreen } from "$lib/fullscreen";
+  import {
+    isStreamFromProvider,
+    prioritizeDefaultServer,
+    rankStreamsByHealth,
+    resolveAllStreams,
+  } from "$lib/providers";
   import { appStore } from "$lib/state.svelte";
   import { fetchMediaDetail, fetchSeasonEpisodes, tmdbImage } from "$lib/tmdb";
   import type { Episode, MediaDetail, MediaType, StreamSource } from "$lib/types";
@@ -133,6 +139,7 @@
     const episode = selectedEpisode;
     const providers = appStore.settings.providers;
     const useProxy = appStore.settings.useRustProxy;
+    const defaultServerId = appStore.settings.defaultServerId?.trim() ?? "";
 
     if (!d) return;
 
@@ -155,9 +162,15 @@
     )
       .then(async (res) => {
         if (cancelled) return;
-        const ranked = await rankStreamsByHealth(res.streams, useProxy, undefined, d.title);
+        const prioritized = prioritizeDefaultServer(res.streams, defaultServerId);
+        const hasDefaultMatch =
+          Boolean(defaultServerId) &&
+          prioritized.some((s) => isStreamFromProvider(s, defaultServerId));
+        const ordered = hasDefaultMatch
+          ? prioritized
+          : await rankStreamsByHealth(res.streams, useProxy, undefined, d.title);
         if (cancelled) return;
-        streams = ranked;
+        streams = ordered;
         providerErrors = res.errors;
       })
       .finally(() => {
@@ -251,7 +264,7 @@
       </div>
 
       {#if showTrailer && detail.trailerKey}
-        <div class="trailer-wrap">
+        <div class="trailer-wrap" use:landscapeFullscreen={true}>
           <iframe
             src="https://www.youtube-nocookie.com/embed/{detail.trailerKey}?autoplay=1&rel=0&modestbranding=1&iv_load_policy=3"
             title="{detail.title} Trailer"
@@ -261,15 +274,18 @@
           ></iframe>
         </div>
       {:else}
-        <VideoPlayer
-          sources={streams}
-          poster={tmdbImage(detail.backdropPath || detail.posterPath, "w1280")}
-          initialPosition={resumeSeconds}
-          loadingSources={loadingStreams}
-          {hasNextEpisode}
-          onProgress={recordProgress}
-          onNextEpisode={playNextEpisode}
-        />
+        {#key `${detail.mediaType}:${detail.id}`}
+          <VideoPlayer
+            sources={streams}
+            poster={tmdbImage(detail.backdropPath || detail.posterPath, "w1280")}
+            initialPosition={resumeSeconds}
+            loadingSources={loadingStreams}
+            {hasNextEpisode}
+            downloadMovie={detail.mediaType === "movie" && detail.id === mediaId ? detail : undefined}
+            onProgress={recordProgress}
+            onNextEpisode={playNextEpisode}
+          />
+        {/key}
       {/if}
 
       {#if providerErrors.length > 0}
@@ -497,10 +513,6 @@
     gap: 0.5rem;
     font-size: 0.8rem;
     color: #ffe299;
-  }
-
-  :global(html.light-mode) .provider-warnings {
-    color: #92400e;
   }
 
   .episodes-section {

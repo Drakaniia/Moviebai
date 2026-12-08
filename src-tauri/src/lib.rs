@@ -7,6 +7,8 @@ use std::time::Duration;
 use tauri::webview::{NewWindowResponse, WebviewWindowBuilder};
 use url::Url;
 
+mod downloads;
+
 const MAX_PROXY_BYTES: usize = 50 * 1024 * 1024;
 const MAX_PROBE_BYTES: usize = 128 * 1024;
 const DEFAULT_USER_AGENT: &str = "Moviebai/0.1 (Tauri)";
@@ -1250,6 +1252,7 @@ pub fn run() {
 
     let builder = tauri::Builder::default()
         .manage(state)
+        .manage(downloads::Downloads::default())
         .plugin(tauri_plugin_opener::init());
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -1300,7 +1303,12 @@ pub fn run() {
             proxy_fetch_text,
             probe_url,
             set_adblock_enabled,
-            get_adblock_stats
+            get_adblock_stats,
+            downloads::list_downloads,
+            downloads::download_movie,
+            downloads::cancel_download,
+            downloads::offline_movie_url,
+            downloads::remove_download
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

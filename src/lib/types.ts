@@ -63,6 +63,7 @@ export interface StreamSource {
   id: string;
   label: string;
   provider: string;
+  providerId?: string;
   url: string;
   kind: StreamKind;
   quality?: string;
@@ -111,6 +112,7 @@ export interface AppSettings {
   tmdbApiKey: string;
   useRustProxy: boolean;
   adblockEnabled: boolean;
+  defaultServerId?: string;
   providers: SourceProvider[];
 }
 
