@@ -6,6 +6,7 @@ Cross-platform Movie & TV app built with **Tauri v2**, **Svelte 5**, **TypeScrip
 
 - **MovieBoxTV-style dark cinema UI**: Hero banner, Continue Watching, horizontal poster carousels, Explore/Search with Type/Genre/Year filters, Watchlist, and Watch/Detail view with Seasons/Episodes, Cast, Trailers, and Recommendations.
 - **Multi-source video player**: Adaptive HLS (`.m3u8`) via `hls.js`, direct `.mp4` playback, HLS quality switching, remote & local `.srt`/`.vtt` subtitles (auto-converted to WebVTT), server switcher, and sandboxed iframe embed fallback.
+- **Offline movies**: Choose **Download** on a movie with a direct MP4 or WebM source, then open **Downloads** from the app menu to watch or remove the local copy. Downloads run while the app is open. HLS and iframe sources require a separate direct video source for downloads.
 - **Rust CORS Proxy**: Built-in Tauri `proxy_fetch_bytes` / `proxy_fetch_text` commands (using `reqwest` with `rustls-tls`) forward custom headers and bypass WebView CORS limits on desktop and mobile.
 - **Pluggable Media Providers** (configured in Settings):
   - **Stremio Addons** (`.../manifest.json`)
