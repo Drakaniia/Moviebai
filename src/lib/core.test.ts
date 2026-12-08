@@ -5,10 +5,12 @@ import {
   expandEmbedTemplate,
   isHttpUrl,
   parseStremioStreams,
+  prioritizeDefaultServer,
   rankStreamsByHealth,
   resolveProviderStreams,
   resolveAllStreams,
 } from "./providers.ts";
+import { isMobilePhoneDevice } from "./fullscreen.ts";
 import {
   loadSettings,
   loadWatchProgress,
@@ -291,6 +293,31 @@ describe("providers", () => {
       ["verified-fast", "verified-slow", "player-only", "fast-shell", "challenged", "parked"],
     );
   });
+
+  it("prioritizes the configured default server first and falls back when absent", () => {
+    const streams = [
+      { id: "builtin-vidfast-embed", label: "VidFast", provider: "VidFast", providerId: "builtin-vidfast", url: "https://a.example", kind: "embed" as const },
+      { id: "builtin-videasy-embed", label: "Videasy", provider: "Videasy", providerId: "builtin-videasy", url: "https://b.example", kind: "embed" as const },
+      { id: "builtin-vidlink-embed", label: "VidLink", provider: "VidLink", providerId: "builtin-vidlink", url: "https://c.example", kind: "embed" as const },
+    ];
+    assert.deepEqual(
+      prioritizeDefaultServer(streams, "builtin-videasy").map((s) => s.providerId),
+      ["builtin-videasy", "builtin-vidfast", "builtin-vidlink"],
+    );
+    assert.deepEqual(
+      prioritizeDefaultServer(streams, "missing-server").map((s) => s.providerId),
+      ["builtin-vidfast", "builtin-videasy", "builtin-vidlink"],
+    );
+  });
+});
+
+describe("mobile fullscreen detection", () => {
+  it("identifies mobile phones without triggering on desktop viewports", () => {
+    assert.equal(isMobilePhoneDevice("Mozilla/5.0 (Linux; Android 14; Pixel 8)", true, 412), true);
+    assert.equal(isMobilePhoneDevice("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)", true, 390), true);
+    assert.equal(isMobilePhoneDevice("Mozilla/5.0 (Windows NT 10.0; Win64; x64)", false, 1080), false);
+    assert.equal(isMobilePhoneDevice("Mozilla/5.0 (Windows NT 10.0; Win64; x64)", true, 800), false);
+  });
 });
 
 describe("tmdb helpers", () => {
@@ -336,8 +363,9 @@ describe("tmdb helpers", () => {
 describe("storage", () => {
   it("persists settings, watchlist toggles, and watch progress", () => {
     const store = memoryStorage();
-    saveSettings({ tmdbApiKey: "abc", useRustProxy: true, adblockEnabled: true, providers: [] }, store);
+    saveSettings({ tmdbApiKey: "abc", useRustProxy: true, adblockEnabled: true, defaultServerId: "builtin-vidlink", providers: [] }, store);
     assert.equal(loadSettings(store).tmdbApiKey, "abc");
+    assert.equal(loadSettings(store).defaultServerId, "builtin-vidlink");
 
     const item = {
       id: 1,

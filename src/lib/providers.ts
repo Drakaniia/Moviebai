@@ -71,6 +71,7 @@ interface StremioStreamItem {
 export function parseStremioStreams(
   payload: unknown,
   providerName: string,
+  providerId?: string,
 ): StreamSource[] {
   if (!payload || typeof payload !== "object") return [];
   const streams = (payload as { streams?: unknown }).streams;
@@ -101,6 +102,7 @@ export function parseStremioStreams(
       id: `${providerName}-stremio-${idx}`,
       label: label.slice(0, 80),
       provider: providerName,
+      providerId,
       url: item.url,
       kind: detectStreamKind(item.url),
       quality: qualityMatch ? qualityMatch[1].toUpperCase() : undefined,
@@ -126,7 +128,7 @@ async function resolveStremioProvider(
       : baseId;
   const endpoint = `${baseUrl}/stream/${stremioType}/${encodeURIComponent(itemId)}.json`;
   const text = await proxyFetchText(endpoint, provider.headers, useRustProxy);
-  return parseStremioStreams(JSON.parse(text), provider.name);
+  return parseStremioStreams(JSON.parse(text), provider.name, provider.id);
 }
 
 async function resolveJellyfinProvider(
@@ -171,6 +173,7 @@ async function resolveJellyfinProvider(
       id: `${provider.id}-jf-hls`,
       label: `${provider.name} · HLS`,
       provider: provider.name,
+      providerId: provider.id,
       url: `${baseUrl}/Videos/${encodeURIComponent(targetId)}/master.m3u8?api_key=${keyParam}`,
       kind: "hls",
       headers: provider.headers,
@@ -179,6 +182,7 @@ async function resolveJellyfinProvider(
       id: `${provider.id}-jf-direct`,
       label: `${provider.name} · Direct`,
       provider: provider.name,
+      providerId: provider.id,
       url: `${baseUrl}/Videos/${encodeURIComponent(targetId)}/stream?static=true&api_key=${keyParam}`,
       kind: "mp4",
       headers: provider.headers,
@@ -221,6 +225,7 @@ async function resolveDirectJsonProvider(
       id: `${provider.id}-json-${idx}`,
       label: s.label || s.name || `${provider.name} #${idx + 1}`,
       provider: provider.name,
+      providerId: provider.id,
       url: s.url!,
       kind: detectStreamKind(s.url!, s.kind),
       quality: s.quality,
@@ -246,6 +251,7 @@ export async function resolveProviderStreams(
         id: `${provider.id}-embed`,
         label: provider.name,
         provider: provider.name,
+        providerId: provider.id,
         url: resolvedUrl,
         kind: detectStreamKind(resolvedUrl, "embed"),
         headers: provider.headers,
@@ -338,4 +344,19 @@ export async function rankStreamsByHealth(
     }))
     .sort((a, b) => a.tier - b.tier || a.latencyMs - b.latencyMs || a.index - b.index)
     .map((entry) => entry.stream);
+}
+
+export function isStreamFromProvider(stream: StreamSource, providerId: string): boolean {
+  return stream.providerId === providerId || stream.id.startsWith(`${providerId}-`);
+}
+
+export function prioritizeDefaultServer(
+  streams: StreamSource[],
+  defaultServerId?: string,
+): StreamSource[] {
+  const id = defaultServerId?.trim();
+  if (!id) return streams;
+  const preferred = streams.filter((s) => isStreamFromProvider(s, id));
+  if (preferred.length === 0) return streams;
+  return [...preferred, ...streams.filter((s) => !isStreamFromProvider(s, id))];
 }
