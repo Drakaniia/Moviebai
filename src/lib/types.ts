@@ -1,0 +1,124 @@
+export type MediaType = "movie" | "tv";
+
+export type StreamKind = "hls" | "mp4" | "embed";
+
+export type ProviderType =
+  | "stremio"
+  | "jellyfin"
+  | "embed-template"
+  | "direct-json";
+
+export interface Genre {
+  id: number;
+  name: string;
+}
+
+export interface MediaItem {
+  id: number;
+  mediaType: MediaType;
+  title: string;
+  overview: string;
+  posterPath: string | null;
+  backdropPath: string | null;
+  releaseDate: string;
+  voteAverage: number;
+  genreIds: number[];
+  isDemo?: boolean;
+}
+
+export interface CastMember {
+  id: number;
+  name: string;
+  character: string;
+  profilePath: string | null;
+}
+
+export interface SeasonSummary {
+  seasonNumber: number;
+  name: string;
+  episodeCount: number;
+  airDate: string | null;
+  posterPath: string | null;
+}
+
+export interface Episode {
+  id: number;
+  seasonNumber: number;
+  episodeNumber: number;
+  name: string;
+  overview: string;
+  stillPath: string | null;
+  runtime: number | null;
+  airDate: string | null;
+  voteAverage: number;
+}
+
+export interface SubtitleTrack {
+  label: string;
+  lang: string;
+  url: string;
+}
+
+export interface StreamSource {
+  id: string;
+  label: string;
+  provider: string;
+  url: string;
+  kind: StreamKind;
+  quality?: string;
+  headers?: Record<string, string>;
+  subtitles?: SubtitleTrack[];
+}
+
+export interface MediaDetail extends MediaItem {
+  tagline: string;
+  runtime: number | null;
+  status: string;
+  genres: Genre[];
+  imdbId: string | null;
+  cast: CastMember[];
+  trailerKey: string | null;
+  seasons: SeasonSummary[];
+  recommendations: MediaItem[];
+  demoStreams?: StreamSource[];
+}
+
+export interface SourceProvider {
+  id: string;
+  name: string;
+  type: ProviderType;
+  url: string;
+  tvUrl?: string;
+  apiKey?: string;
+  enabled: boolean;
+  headers?: Record<string, string>;
+}
+
+export interface WatchProgress {
+  id: number;
+  mediaType: MediaType;
+  title: string;
+  posterPath: string | null;
+  backdropPath: string | null;
+  position: number;
+  duration: number;
+  season?: number;
+  episode?: number;
+  updatedAt: number;
+}
+
+export interface AppSettings {
+  tmdbApiKey: string;
+  useRustProxy: boolean;
+  adblockEnabled: boolean;
+  providers: SourceProvider[];
+}
+
+export interface StreamResolveContext {
+  tmdbId: number;
+  imdbId: string | null;
+  mediaType: MediaType;
+  title: string;
+  season?: number;
+  episode?: number;
+}

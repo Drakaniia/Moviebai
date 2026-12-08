@@ -1,0 +1,50 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Moviebai",
+  "version": "0.1.0",
+  "identifier": "com.moviebai.app",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../build"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "Moviebai",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 360,
+        "minHeight": 640,
+        "decorations": false,
+        "backgroundColor": "#0b0d14"
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "createUpdaterArtifacts": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDNBM0UzRDkyQURBNTQwQjgKUldTNFFLV3RrajArT2xyVW16VVR6Y1FrTmQvTWVHZG8wV2ZsZzU3dllwOVhicDVqb0R0VHBNcisK",
+      "endpoints": [
+        "https://github.com/Drakaniia/Moviebai/releases/latest/download/latest.json"
+      ]
+    }
+  }
+}

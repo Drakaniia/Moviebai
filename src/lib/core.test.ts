@@ -1,0 +1,496 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  detectStreamKind,
+  expandEmbedTemplate,
+  isHttpUrl,
+  parseStremioStreams,
+  rankStreamsByHealth,
+  resolveProviderStreams,
+  resolveAllStreams,
+} from "./providers.ts";
+import {
+  loadSettings,
+  loadWatchProgress,
+  loadWatchlist,
+  parseProvidersJson,
+  saveSettings,
+  toggleWatchlistItem,
+  upsertWatchProgress,
+  type StorageLike,
+} from "./storage.ts";
+import { srtToVtt } from "./subtitles.ts";
+import {
+  EXPLORE_CHANNELS,
+  fetchExploreChannels,
+  genreNames,
+  isBearerToken,
+  mapTmdbItem,
+  pickTrailerKey,
+  tmdbImage,
+} from "./tmdb.ts";
+import { DEFAULT_PROVIDERS } from "./default-providers.ts";
+import { filterHlsPlaylist, isAdHost, isAdUrl } from "./adblock.ts";
+import { compareSemver } from "./updater.ts";
+
+describe("automatic servers", () => {
+  it("loads defaults on a fresh install and preserves saved disabled servers", () => {
+    const store = memoryStorage();
+    const settings = loadSettings(store);
+    assert.equal(settings.providers.length, DEFAULT_PROVIDERS.length);
+    settings.providers[0].enabled = false;
+    saveSettings(settings, store);
+    assert.equal(loadSettings(store).providers[0].enabled, false);
+    assert.equal(loadSettings(memoryStorage()).providers[0].enabled, true);
+  });
+
+  it("resolves movie and episode servers without per-title setup", async () => {
+    const providers = DEFAULT_PROVIDERS.map((p) => ({ ...p }));
+    const movie = await resolveAllStreams(providers, {
+      tmdbId: 550, imdbId: "tt0137523", mediaType: "movie", title: "Fight Club",
+    }, false);
+    assert.deepEqual(movie.streams.slice(0, 3).map((s) => s.url), [
+      "https://vidfast.vc/movie/550",
+      "https://vidapi.xyz/embed/movie/tt0137523",
+      "https://sv2.nontongo.stream/soap/movie/tt0137523",
+    ]);
+    const episode = await resolveAllStreams(providers, {
+      tmdbId: 1396, imdbId: "tt0903747", mediaType: "tv", title: "Breaking Bad",
+      season: 2, episode: 5,
+    }, false);
+    assert.deepEqual(episode.streams.slice(0, 3).map((s) => s.url), [
+      "https://vidfast.vc/tv/1396/2/5",
+      "https://vidapi.xyz/embed/tv/tt0903747/2/5",
+      "https://sv2.nontongo.stream/soap/tv/tt0903747/2/5",
+    ]);
+    assert.ok(episode.streams.every((s) => s.kind === "embed"));
+    const missingImdb = await resolveAllStreams(providers, {
+      tmdbId: 1396, imdbId: null, mediaType: "tv", title: "Breaking Bad",
+      season: 1, episode: 1,
+    }, false);
+    assert.equal(missingImdb.streams.length, DEFAULT_PROVIDERS.filter((p) => !p.tvUrl?.includes("{imdbId}")).length);
+    assert.equal(missingImdb.streams[0].url, "https://vidfast.vc/tv/1396/1/1");
+    assert.equal(movie.streams.length, 20);
+    assert.equal(episode.streams.length, 20);
+    assert.equal(new Set(movie.streams.map((s) => s.url)).size, 20);
+    assert.ok([...movie.streams, ...episode.streams, ...missingImdb.streams]
+      .every((s) => isHttpUrl(s.url) && !/[{}]/.test(s.url)));
+    assert.equal(episode.streams.find((s) => s.id === "builtin-upcloud-embed")?.url,
+      "https://0123movie.space/pl/1396/2/5/");
+    assert.equal(episode.streams.find((s) => s.id === "builtin-vidmoly-embed")?.url,
+      "https://0123movie.space/vms/1396/2/5/");
+    assert.equal(episode.streams.find((s) => s.id === "builtin-2embed-embed")?.url,
+      "https://www.2embed.cc/embedtv/1396&s=2&e=5");
+    assert.equal(episode.streams.find((s) => s.id === "builtin-cinesrc-embed")?.url,
+      "https://cinesrc.st/embed/tv/1396?s=2&e=5");
+    assert.equal(episode.streams.find((s) => s.id === "builtin-vidcore-embed")?.url,
+      "https://vidcore.net/tv/1396/2/5?autoPlay=true");
+    providers.forEach((p) => { p.enabled = false; });
+    assert.equal((await resolveAllStreams(providers, {
+      tmdbId: 550, imdbId: "tt0137523", mediaType: "movie", title: "Fight Club",
+    }, false)).streams.length, 0);
+  });
+});
+
+function memoryStorage(): StorageLike {
+  const map = new Map<string, string>();
+  return {
+    getItem: (k) => map.get(k) ?? null,
+    setItem: (k, v) => {
+      map.set(k, v);
+    },
+  };
+}
+
+describe("srtToVtt", () => {
+  it("converts SRT timestamps and drops sequence numbers", () => {
+    const srt = "\uFEFF1\r\n00:00:01,250 --> 00:00:04,500\r\nHello world\r\n\r\n2\r\n00:00:05,000 --> 00:00:07,100\r\nLine one\r\nLine two";
+    const vtt = srtToVtt(srt);
+    assert.ok(vtt.startsWith("WEBVTT\n\n"));
+    assert.ok(vtt.includes("00:00:01.250 --> 00:00:04.500\nHello world"));
+    assert.ok(vtt.includes("00:00:05.000 --> 00:00:07.100\nLine one\nLine two"));
+    assert.ok(!vtt.includes("\n1\n"));
+  });
+
+  it("preserves already valid WEBVTT content", () => {
+    const input = "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHi";
+    assert.equal(srtToVtt(input), `${input}\n`);
+  });
+});
+
+describe("providers", () => {
+  it("validates only http/https URLs", () => {
+    assert.equal(isHttpUrl("https://example.com/stream.m3u8"), true);
+    assert.equal(isHttpUrl("http://192.168.1.5:8096"), true);
+    assert.equal(isHttpUrl("javascript:alert(1)"), false);
+    assert.equal(isHttpUrl("file:///etc/passwd"), false);
+  });
+
+  it("detects HLS, MP4, and embed URLs", () => {
+    assert.equal(detectStreamKind("https://cdn.example/video/master.m3u8?token=1"), "hls");
+    assert.equal(detectStreamKind("https://cdn.example/movie.mp4"), "mp4");
+    assert.equal(detectStreamKind("https://player.example/embed/movie/550"), "embed");
+  });
+
+  it("expands embed URL templates and rejects missing imdbId when required", () => {
+    const movieUrl = expandEmbedTemplate(
+      "https://player.example/{type}/{tmdbId}?s={season}&e={episode}",
+      { tmdbId: 550, imdbId: "tt0137523", mediaType: "movie", title: "Fight Club" },
+    );
+    assert.equal(movieUrl, "https://player.example/movie/550?s=1&e=1");
+
+    const needsImdb = expandEmbedTemplate("https://player.example/{imdbId}", {
+      tmdbId: 550,
+      imdbId: null,
+      mediaType: "movie",
+      title: "Fight Club",
+    });
+    assert.equal(needsImdb, null);
+
+    const padded = expandEmbedTemplate(
+      "https://player.example/tv/{tmdbId}/s{seasonPadded}e{episodePadded}",
+      { tmdbId: 1396, imdbId: "tt0903747", mediaType: "tv", title: "Breaking Bad", season: 2, episode: 5 },
+    );
+    assert.equal(padded, "https://player.example/tv/1396/s02e05");
+  });
+
+  it("uses tvUrl when resolving TV episodes for embed-template providers", async () => {
+    const streams = await resolveProviderStreams(
+      {
+        id: "srv-1",
+        name: "Server 1",
+        type: "embed-template",
+        url: "https://player.example/movie/{tmdbId}",
+        tvUrl: "https://player.example/tv/{tmdbId}/{season}/{episode}",
+        enabled: true,
+      },
+      { tmdbId: 1396, imdbId: "tt0903747", mediaType: "tv", title: "Breaking Bad", season: 1, episode: 3 },
+      false,
+    );
+    assert.equal(streams.length, 1);
+    assert.equal(streams[0].url, "https://player.example/tv/1396/1/3");
+  });
+
+  it("parses Stremio stream responses including headers and subtitles", () => {
+    const streams = parseStremioStreams(
+      {
+        streams: [
+          {
+            name: "EdgeCDN",
+            title: "1080p HLS English",
+            url: "https://cdn.example/master.m3u8",
+            behaviorHints: { proxyHeaders: { request: { Referer: "https://ref.example" } } },
+            subtitles: [{ lang: "en", url: "https://cdn.example/en.srt" }],
+          },
+          {
+            name: "TorrentOnly",
+            infoHash: "abcdef",
+          },
+        ],
+      },
+      "MyAddon",
+    );
+
+    assert.equal(streams.length, 1);
+    assert.equal(streams[0].kind, "hls");
+    assert.equal(streams[0].quality, "1080P");
+    assert.equal(streams[0].headers?.Referer, "https://ref.example");
+    assert.equal(streams[0].subtitles?.length, 1);
+  });
+
+  it("ranks healthiest and fastest streams first", async () => {
+    const mk = (id: string, url: string) => ({
+      id,
+      label: id,
+      provider: id,
+      url,
+      kind: "embed" as const,
+    });
+    const input = [
+      mk("dead", "https://dead.example/1"),
+      mk("slow-ok", "https://slow.example/2"),
+      mk("challenged", "https://cf.example/3"),
+      mk("fast-ok", "https://fast.example/4"),
+    ];
+    const probeResults: Record<string, { ok: boolean; status: number; latencyMs: number }> = {
+      "https://dead.example/1": { ok: false, status: 404, latencyMs: 50 },
+      "https://slow.example/2": { ok: true, status: 200, latencyMs: 400 },
+      "https://cf.example/3": { ok: false, status: 403, latencyMs: 80 },
+      "https://fast.example/4": { ok: true, status: 200, latencyMs: 120 },
+    };
+    const ranked = await rankStreamsByHealth(input, false, async (url) => probeResults[url]);
+    assert.deepEqual(
+      ranked.map((s) => s.id),
+      ["fast-ok", "slow-ok", "challenged", "dead"],
+    );
+  });
+
+  it("picks each movie's own healthy server first", async () => {
+    const providers = DEFAULT_PROVIDERS.map((p) => ({ ...p }));
+    const movies = [
+      { tmdbId: 550, imdbId: "tt0137523", mediaType: "movie" as const, title: "Fight Club" },
+      { tmdbId: 603, imdbId: "tt0133093", mediaType: "movie" as const, title: "The Matrix" },
+      { tmdbId: 27205, imdbId: "tt1375666", mediaType: "movie" as const, title: "Inception" },
+    ];
+
+    const healthyUrlByMovie: Record<number, string> = {
+      550: "https://vidlink.pro/movie/550",
+      603: "https://vidsrc.cc/v2/embed/movie/603",
+      27205: "https://www.2embed.cc/embed/27205",
+    };
+
+    const topServers: string[] = [];
+    for (const movie of movies) {
+      const { streams } = await resolveAllStreams(providers, movie, false);
+      const ranked = await rankStreamsByHealth(streams, false, async (url) =>
+        url === healthyUrlByMovie[movie.tmdbId]
+          ? { ok: true, status: 200, latencyMs: 90 }
+          : { ok: false, status: 503, latencyMs: 300 },
+      );
+      topServers.push(ranked[0].url);
+    }
+
+    assert.deepEqual(topServers, [
+      "https://vidlink.pro/movie/550",
+      "https://vidsrc.cc/v2/embed/movie/603",
+      "https://www.2embed.cc/embed/27205",
+    ]);
+  });
+
+  it("prefers verified title+player servers over fast empty CSR shells and demotes dead/parked servers", async () => {
+    const mk = (id: string, url: string) => ({
+      id,
+      label: id,
+      provider: id,
+      url,
+      kind: "embed" as const,
+    });
+    const input = [
+      mk("parked", "https://parked.example/550"),
+      mk("fast-shell", "https://shell.example/550"),
+      mk("player-only", "https://player.example/550"),
+      mk("challenged", "https://cf.example/550"),
+      mk("verified-slow", "https://verified-slow.example/550"),
+      mk("verified-fast", "https://verified-fast.example/550"),
+    ];
+    const probeResults: Record<
+      string,
+      { ok: boolean; status: number; latencyMs: number; verified?: boolean; hasPlayer?: boolean; challenged?: boolean }
+    > = {
+      "https://parked.example/550": { ok: false, status: 200, latencyMs: 50 },
+      "https://shell.example/550": { ok: true, status: 200, latencyMs: 250, hasPlayer: false, verified: false },
+      "https://player.example/550": { ok: true, status: 200, latencyMs: 400, hasPlayer: true, verified: false },
+      "https://cf.example/550": { ok: false, status: 200, latencyMs: 100, challenged: true },
+      "https://verified-slow.example/550": { ok: true, status: 200, latencyMs: 900, hasPlayer: true, verified: true },
+      "https://verified-fast.example/550": { ok: true, status: 200, latencyMs: 650, hasPlayer: true, verified: true },
+    };
+
+    const ranked = await rankStreamsByHealth(input, true, async (url) => probeResults[url], "Fight Club");
+    assert.deepEqual(
+      ranked.map((s) => s.id),
+      ["verified-fast", "verified-slow", "player-only", "fast-shell", "challenged", "parked"],
+    );
+  });
+});
+
+describe("tmdb helpers", () => {
+  it("distinguishes v3 API keys from v4 bearer tokens", () => {
+    assert.equal(isBearerToken("1234567890abcdef1234567890abcdef"), false);
+    assert.equal(isBearerToken("eyJhbGciOiJIUzI1NiJ9.payload.sig"), true);
+  });
+
+  it("maps TMDB movie and TV payloads consistently", () => {
+    const tv = mapTmdbItem({
+      id: 1396,
+      media_type: "tv",
+      name: "Breaking Bad",
+      first_air_date: "2008-01-20",
+      vote_average: 8.9,
+      poster_path: "/poster.jpg",
+    });
+    assert.equal(tv?.title, "Breaking Bad");
+    assert.equal(tv?.mediaType, "tv");
+    assert.equal(tmdbImage(tv?.posterPath, "w500"), "https://image.tmdb.org/t/p/w500/poster.jpg");
+    assert.equal(tmdbImage("https://cdn.example/a.jpg"), "https://cdn.example/a.jpg");
+  });
+
+  it("maps genre IDs to deduplicated names up to limit", () => {
+    assert.deepEqual(genreNames([28, 878, 28, 10765, 35], 3), ["Action", "Sci-Fi", "Sci-Fi & Fantasy"]);
+    assert.deepEqual(genreNames([999999]), []);
+  });
+
+  it("picks official YouTube trailer first, then any YouTube trailer or video", () => {
+    assert.equal(
+      pickTrailerKey([
+        { key: "t1", site: "YouTube", type: "Teaser" },
+        { key: "t2", site: "YouTube", type: "Trailer", official: false },
+        { key: "t3", site: "YouTube", type: "Trailer", official: true },
+      ]),
+      "t3",
+    );
+    assert.equal(pickTrailerKey([{ key: "v1", site: "Vimeo", type: "Trailer" }]), null);
+    assert.equal(pickTrailerKey(undefined), null);
+  });
+});
+
+describe("storage", () => {
+  it("persists settings, watchlist toggles, and watch progress", () => {
+    const store = memoryStorage();
+    saveSettings({ tmdbApiKey: "abc", useRustProxy: true, adblockEnabled: true, providers: [] }, store);
+    assert.equal(loadSettings(store).tmdbApiKey, "abc");
+
+    const item = {
+      id: 1,
+      mediaType: "movie" as const,
+      title: "Demo",
+      overview: "",
+      posterPath: null,
+      backdropPath: null,
+      releaseDate: "2024-01-01",
+      voteAverage: 8,
+      genreIds: [],
+    };
+    toggleWatchlistItem(item, store);
+    assert.equal(loadWatchlist(store).length, 1);
+    toggleWatchlistItem(item, store);
+    assert.equal(loadWatchlist(store).length, 0);
+
+    upsertWatchProgress(
+      {
+        id: 1,
+        mediaType: "movie",
+        title: "Demo",
+        posterPath: null,
+        backdropPath: null,
+        position: 120,
+        duration: 600,
+        updatedAt: 1000,
+      },
+      store,
+    );
+    assert.equal(loadWatchProgress(store).length, 1);
+
+    // Completing >95% of a movie clears it from Continue Watching
+    upsertWatchProgress(
+      {
+        id: 1,
+        mediaType: "movie",
+        title: "Demo",
+        posterPath: null,
+        backdropPath: null,
+        position: 580,
+        duration: 600,
+        updatedAt: 2000,
+      },
+      store,
+    );
+    assert.equal(loadWatchProgress(store).length, 0);
+  });
+
+  it("parses and merges VITE_DEFAULT_PROVIDERS with saved providers", () => {
+    const defaults = parseProvidersJson(
+      JSON.stringify([
+        {
+          name: "Server 1",
+          type: "embed-template",
+          url: "https://host1.example/movie/{tmdbId}",
+          tvUrl: "https://host1.example/tv/{tmdbId}/{season}/{episode}",
+        },
+        {
+          name: "Bad",
+          url: "javascript:alert(1)",
+        },
+      ]),
+    );
+    assert.equal(defaults.length, 1);
+    assert.equal(defaults[0].tvUrl, "https://host1.example/tv/{tmdbId}/{season}/{episode}");
+
+    const store = memoryStorage();
+    const loaded = loadSettings(store, defaults);
+    assert.equal(loaded.providers.length, 1);
+    assert.equal(loaded.providers[0].name, "Server 1");
+  });
+});
+
+describe("adblock", () => {
+  it("detects ad hosts and ad URLs without flagging video CDNs", () => {
+    assert.equal(isAdHost("doubleclick.net"), true);
+    assert.equal(isAdHost("pubads.g.doubleclick.net"), true);
+    assert.equal(isAdHost("popads.net"), true);
+    assert.equal(isAdHost("d1234.cloudfront.net"), false);
+
+    assert.equal(isAdUrl("https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"), true);
+    assert.equal(isAdUrl("https://cdn.example.com/preroll/ad1.ts"), true);
+    assert.equal(isAdUrl("https://player.example.com/vast?id=42"), true);
+    assert.equal(isAdUrl("https://cdn.exosrv.com/popunder.js"), true);
+    assert.equal(isAdUrl("https://createlouisville.org/14/ca0843f2a5e7d293c826930890ccf5f5"), true);
+    assert.equal(isAdUrl("https://tagivi.com/1/f26b4660b362dbe0d52e7283b814ea87"), true);
+    assert.equal(isAdUrl("https://unknown-rotator.example/14/0123456789abcdef0123456789abcdef"), true);
+    assert.equal(isAdUrl("https://unknown-rotator.example/ab/cd/ef/0123456789abcdef0123456789abcdef.js"), true);
+    assert.equal(isAdUrl("https://unknown-rotator.example/0123456789abcdef0123456789abcdef/invoke.js"), true);
+    assert.equal(isAdUrl("https://unknown-rotator.example/sbar.json?key=abc"), true);
+    assert.equal(isAdUrl("https://unknown-rotator.example/pixel/sbe?t=1"), true);
+    assert.equal(isAdUrl("https://a.cineflix.st/js/pa-YfhvAp4Y0BV8sK6K2mYZX.js"), true);
+    assert.equal(isAdUrl("https://vidfast.vc/movie/550"), false);
+    assert.equal(isAdUrl("https://vidlink.pro/script.js"), false);
+    assert.equal(isAdUrl("https://api.themoviedb.org/3/movie/550"), false);
+    assert.equal(isAdUrl("https://cdn.example.com/hls/movie/seg-001.ts"), false);
+    assert.equal(isAdUrl("blob:https://moviebai.app/1234"), false);
+  });
+
+  it("strips CUE-OUT, CUE-OUT-CONT, DATERANGE interstitials, and ad MAP/segment URIs from HLS playlists", () => {
+    const playlist = [
+      "#EXTM3U",
+      "#EXT-X-TARGETDURATION:6",
+      "#EXT-X-CUE-OUT-CONT:ElapsedTime=5.0,Duration=15",
+      "#EXTINF:5.0,",
+      "midbreak-ad.ts",
+      "#EXT-X-CUE-IN",
+      "#EXTINF:6.0,",
+      "seg-1.ts",
+      '#EXT-X-DATERANGE:ID="ad1",CLASS="com.apple.hls.interstitial",X-ASSET-URI="https://ad.example/v.m3u8"',
+      "#EXT-X-SPLICEPOINT-SCTE35:0xFC30",
+      "#EXT-X-CUE-OUT:DURATION=15",
+      "#EXTINF:5.0,",
+      "ad-1.ts",
+      "#EXTINF:5.0,",
+      "ad-2.ts",
+      "#EXT-X-CUE-IN",
+      "#EXT-X-DISCONTINUITY",
+      '#EXT-X-MAP:URI="https://pubads.g.doubleclick.net/gampad/init.mp4"',
+      "#EXTINF:6.0,",
+      "https://pubads.g.doubleclick.net/gampad/ad-seg.ts",
+      "#EXTINF:6.0,",
+      "seg-2.ts",
+      "#EXT-X-ENDLIST",
+    ].join("\n");
+
+    const res = filterHlsPlaylist(playlist, "https://cdn.example.com/hls/master.m3u8");
+    assert.equal(res.blockedSegments, 5);
+    assert.equal(res.manifest.includes("midbreak-ad.ts"), false);
+    assert.equal(res.manifest.includes("ad-1.ts"), false);
+    assert.equal(res.manifest.includes("doubleclick.net"), false);
+    assert.equal(res.manifest.includes("X-ASSET-URI"), false);
+    assert.equal(res.manifest.includes("SPLICEPOINT"), false);
+    assert.equal(res.manifest.includes("seg-1.ts"), true);
+    assert.equal(res.manifest.includes("seg-2.ts"), true);
+  });
+});
+
+describe("explore channels", () => {
+  it("defines all 14 streaming channels plus Marvel with valid TMDB IDs", async () => {
+    assert.equal(EXPLORE_CHANNELS.length, 15);
+    assert.ok(EXPLORE_CHANNELS.every((c) => Boolean(c.providerId || c.companyId)));
+    const fallback = await fetchExploreChannels("");
+    assert.equal(fallback.length, 15);
+  });
+});
+
+describe("updater semver", () => {
+  it("compares v-prefixed and plain semver versions", () => {
+    assert.equal(compareSemver("v0.2.0", "0.1.0"), 1);
+    assert.equal(compareSemver("0.1.10", "0.1.2"), 1);
+    assert.equal(compareSemver("v0.1.0", "0.1.0"), 0);
+    assert.equal(compareSemver("0.1.0", "0.2.0"), -1);
+  });
+});
