@@ -3,6 +3,7 @@
 
   let useRustProxy = $state(appStore.settings.useRustProxy);
   let adblockEnabled = $state(appStore.settings.adblockEnabled);
+  let defaultServerId = $state(appStore.settings.defaultServerId ?? "");
   let savedNotice = $state(false);
   let savedTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -11,6 +12,7 @@
       ...appStore.settings,
       useRustProxy,
       adblockEnabled,
+      defaultServerId,
     });
     savedNotice = true;
     clearTimeout(savedTimer);
@@ -54,6 +56,26 @@
       </div>
 
       <div class="setting-rows">
+        <div class="setting-row">
+          <label class="setting-copy" for="default-server-select">
+            <strong>Default Server</strong>
+            <p class="hint">
+              Server used automatically when playing movies and TV shows.
+            </p>
+          </label>
+          <select
+            id="default-server-select"
+            class="setting-select"
+            bind:value={defaultServerId}
+            onchange={savePreferences}
+          >
+            <option value="">Auto (Fastest healthy)</option>
+            {#each appStore.settings.providers.filter((p) => p.enabled) as provider (provider.id)}
+              <option value={provider.id}>{provider.name}</option>
+            {/each}
+          </select>
+        </div>
+
         <label class="setting-row">
           <div class="setting-copy">
             <strong>Use Rust CORS Proxy (Tauri)</strong>
@@ -147,10 +169,6 @@
     color: var(--hd-green);
   }
 
-  :global(html.light-mode) .saved-status {
-    color: #15803d;
-  }
-
   .summary-links {
     list-style: none;
     margin: 0;
@@ -220,10 +238,34 @@
     cursor: pointer;
   }
 
+  .setting-select {
+    min-width: 190px;
+    max-width: 100%;
+    min-height: 40px;
+    padding: 0.45rem 0.75rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong);
+    background: var(--bg-card);
+    color: var(--text);
+    font-size: 0.88rem;
+    font-weight: 500;
+    flex-shrink: 0;
+  }
+
   @media (max-width: 720px) {
     .profile-grid {
       grid-template-columns: 1fr;
       gap: 2rem;
+    }
+
+    .setting-row {
+      flex-wrap: wrap;
+    }
+
+    .setting-select {
+      width: 100%;
+      min-height: 44px;
+      font-size: 1rem;
     }
   }
 </style>

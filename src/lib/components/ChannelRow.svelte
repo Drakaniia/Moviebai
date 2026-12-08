@@ -208,14 +208,6 @@
     max-width: 100%;
   }
 
-  :global(html.light-mode) .channel-card {
-    color: rgba(30, 41, 59, 0.78);
-  }
-
-  :global(html.light-mode) .channel-card:hover {
-    color: #0f172a;
-  }
-
   @media (max-width: 600px) {
     .of-browse-rail__arrows {
       display: none;

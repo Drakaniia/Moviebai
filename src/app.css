@@ -24,20 +24,6 @@
   --rail-pad: clamp(16px, 1.65vw, 24px);
 }
 
-html.light-mode {
-  --bg: #f5f7ff;
-  --bg-elevated: #ffffff;
-  --bg-panel: #ffffff;
-  --bg-card: #eef2ff;
-  --bg-surface: #e2e8f0;
-  --bg-glass: rgba(245, 247, 255, 0.88);
-  --border: rgba(17, 24, 39, 0.12);
-  --border-strong: rgba(17, 24, 39, 0.24);
-  --text: #111827;
-  --text-secondary: rgba(17, 24, 39, 0.82);
-  --text-muted: #475569;
-}
-
 *,
 *::before,
 *::after {
@@ -54,7 +40,6 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
-  transition: background-color 0.3s ease, color 0.3s ease;
 }
 
 a {
@@ -172,10 +157,6 @@ textarea:disabled {
   border-color: rgba(255, 255, 255, 0.42);
 }
 
-html.light-mode .btn-secondary {
-  background: rgba(17, 24, 39, 0.05);
-}
-
 .btn-ghost {
   background: transparent;
   border-color: var(--border);
@@ -198,10 +179,6 @@ html.light-mode .btn-secondary {
   background: rgba(255, 255, 255, 0.07);
   border: 1px solid var(--border);
   color: var(--text);
-}
-
-html.light-mode .pill {
-  background: rgba(17, 24, 39, 0.05);
 }
 
 .empty-state {
@@ -269,4 +246,30 @@ html.light-mode .pill {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+body.is-video-fullscreen {
+  overflow: hidden;
+}
+
+body.is-video-fullscreen .of-site-header,
+body.is-video-fullscreen .mobile-tabs,
+body.is-video-fullscreen .of-scroll-top,
+body.is-video-fullscreen .footer-custom,
+body.is-video-fullscreen .update-toast {
+  display: none !important;
+}
+
+.is-landscape-fs {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 9999 !important;
+  width: 100vw !important;
+  height: 100dvh !important;
+  max-width: none !important;
+  max-height: none !important;
+  aspect-ratio: auto !important;
+  border-radius: 0 !important;
+  border: 0 !important;
+  background: #000 !important;
 }
