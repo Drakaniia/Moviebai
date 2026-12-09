@@ -296,11 +296,8 @@
     {/if}
     {#if activeSource}
       {#if activeSource.kind === "embed"}
-        {#key `${activeSource.id}:${activeSource.url}:${adblockOn}`}
+        {#key `${activeSource.id}:${activeSource.url}`}
           <iframe
-            sandbox={adblockOn
-              ? "allow-scripts allow-same-origin allow-forms allow-orientation-lock allow-presentation"
-              : undefined}
             src={activeSource.url}
             title={activeSource.label}
             allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
