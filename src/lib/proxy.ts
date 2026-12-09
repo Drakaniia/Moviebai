@@ -86,6 +86,17 @@ export async function probeUrl(
 }
 
 export async function syncAdblockState(enabled: boolean): Promise<void> {
+  if (typeof window !== "undefined") {
+    try {
+      (
+        window as Window & {
+          MoviebaiAndroid?: { setAdblockEnabled?: (enabled: boolean) => void };
+        }
+      ).MoviebaiAndroid?.setAdblockEnabled?.(enabled);
+    } catch {
+      // Ignore outside Android WebView
+    }
+  }
   if (!isTauriRuntime()) return;
   try {
     await invoke("set_adblock_enabled", { enabled });

@@ -112,6 +112,7 @@ export interface AppSettings {
   tmdbApiKey: string;
   useRustProxy: boolean;
   adblockEnabled: boolean;
+  showServerPicker: boolean;
   defaultServerId?: string;
   providers: SourceProvider[];
 }

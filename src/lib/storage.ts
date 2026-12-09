@@ -105,6 +105,7 @@ export function loadSettings(
     tmdbApiKey: saved.tmdbApiKey?.trim() ?? "",
     useRustProxy: saved.useRustProxy ?? true,
     adblockEnabled: saved.adblockEnabled ?? true,
+    showServerPicker: saved.showServerPicker ?? false,
     defaultServerId: saved.defaultServerId?.trim() ?? "",
     providers: mergeProviders(defaults, savedProviders),
   };

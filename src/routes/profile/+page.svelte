@@ -3,6 +3,7 @@
 
   let useRustProxy = $state(appStore.settings.useRustProxy);
   let adblockEnabled = $state(appStore.settings.adblockEnabled);
+  let showServerPicker = $state(appStore.settings.showServerPicker);
   let defaultServerId = $state(appStore.settings.defaultServerId ?? "");
   let savedNotice = $state(false);
   let savedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -12,6 +13,7 @@
       ...appStore.settings,
       useRustProxy,
       adblockEnabled,
+      showServerPicker,
       defaultServerId,
     });
     savedNotice = true;
@@ -102,6 +104,18 @@
           <input
             type="checkbox"
             bind:checked={adblockEnabled}
+            onchange={savePreferences}
+          />
+        </label>
+
+        <label class="setting-row">
+          <div class="setting-copy">
+            <strong>Show Server Dropdown</strong>
+            <p class="hint">Adds a server selector to the player toolbar.</p>
+          </div>
+          <input
+            type="checkbox"
+            bind:checked={showServerPicker}
             onchange={savePreferences}
           />
         </label>

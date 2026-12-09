@@ -65,8 +65,10 @@
   ]);
 
   const hasOtherServer = $derived(allSources.length > 1);
+  const showServerPicker = $derived(appStore.settings.showServerPicker && hasOtherServer);
   const hasToolbarControls = $derived(
-    hlsLevels.length > 1 ||
+    showServerPicker ||
+      hlsLevels.length > 1 ||
       (Boolean(activeSource) && activeSource?.kind !== "embed") ||
       (hasNextEpisode && Boolean(onNextEpisode)),
   );
@@ -371,6 +373,23 @@
     {#if hasToolbarControls}
       <div class="toolbar">
         <div class="controls-right">
+          {#if showServerPicker}
+            <label class="select-wrap">
+              <span>Server</span>
+              <select
+                value={activeSource?.id}
+                onchange={(e) => {
+                  selectedId = e.currentTarget.value;
+                  errorMessage = "";
+                }}
+              >
+                {#each allSources as src (src.id)}
+                  <option value={src.id}>{src.label}</option>
+                {/each}
+              </select>
+            </label>
+          {/if}
+
           {#if hlsLevels.length > 1}
             <label class="select-wrap">
               <span>Quality</span>

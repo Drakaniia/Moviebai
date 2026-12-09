@@ -363,7 +363,7 @@ describe("tmdb helpers", () => {
 describe("storage", () => {
   it("persists settings, watchlist toggles, and watch progress", () => {
     const store = memoryStorage();
-    saveSettings({ tmdbApiKey: "abc", useRustProxy: true, adblockEnabled: true, defaultServerId: "builtin-vidlink", providers: [] }, store);
+    saveSettings({ tmdbApiKey: "abc", useRustProxy: true, adblockEnabled: true, showServerPicker: false, defaultServerId: "builtin-vidlink", providers: [] }, store);
     assert.equal(loadSettings(store).tmdbApiKey, "abc");
     assert.equal(loadSettings(store).defaultServerId, "builtin-vidlink");
 

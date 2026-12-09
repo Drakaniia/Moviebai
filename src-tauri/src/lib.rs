@@ -306,15 +306,49 @@ const ADBLOCK_INIT_SCRIPT: &str = r#"
     }
   };
 
-  // Block popups on all frames
+  // Block popups on all frames while returning a harmless Window stub so embed
+  // anti-sandbox checks (e.g. `const w = window.open(...); if (!w || w.closed)`) pass.
+  const createFakeWindow = () => {
+    const fakeDoc = {
+      open: () => fakeDoc,
+      write: () => {},
+      writeln: () => {},
+      close: () => {},
+      title: "",
+      body: { innerHTML: "" }
+    };
+    const fakeLoc = {
+      href: "about:blank",
+      assign: () => {},
+      replace: () => {},
+      reload: () => {}
+    };
+    const fakeWin = {
+      closed: false,
+      opener: window,
+      location: fakeLoc,
+      document: fakeDoc,
+      focus: () => {},
+      blur: () => {},
+      postMessage: () => {},
+      close: () => { fakeWin.closed = true; },
+      addEventListener: () => {},
+      removeEventListener: () => {}
+    };
+    return fakeWin;
+  };
+  const blockedOpen = () => createFakeWindow();
+  try {
+    blockedOpen.toString = () => "function open() { [native code] }";
+  } catch {}
   try {
     Object.defineProperty(window, "open", {
-      value: () => null,
+      value: blockedOpen,
       writable: false,
       configurable: true
     });
   } catch {
-    window.open = () => null;
+    window.open = blockedOpen;
   }
 
   // Only run aggressive DOM/network/click-jacking shields inside embed subframes
@@ -568,7 +602,7 @@ const ADBLOCK_INIT_SCRIPT: &str = r#"
     }
   };
 
-  for (const evt of ["click", "auxclick", "pointerdown", "mousedown", "mouseup", "touchstart"]) {
+  for (const evt of ["click", "auxclick", "pointerdown", "pointerup", "mousedown", "mouseup", "touchstart", "touchend"]) {
     window.addEventListener(evt, guardClick, true);
   }
 
