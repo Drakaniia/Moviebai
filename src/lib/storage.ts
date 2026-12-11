@@ -106,7 +106,7 @@ export function loadSettings(
     useRustProxy: saved.useRustProxy ?? true,
     adblockEnabled: saved.adblockEnabled ?? true,
     showServerPicker: saved.showServerPicker ?? false,
-    defaultServerId: saved.defaultServerId?.trim() ?? "",
+    defaultServerId: saved.defaultServerId?.trim() ?? "builtin-vidfast",
     providers: mergeProviders(defaults, savedProviders),
   };
 }
