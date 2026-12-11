@@ -5,9 +5,11 @@
   import type { DownloadMovie } from "$lib/downloads.svelte";
   import { landscapeFullscreen } from "$lib/fullscreen";
   import { createMoviebaiHlsLoader } from "$lib/hls-loader";
-  import { detectStreamKind, isHttpUrl } from "$lib/providers";
   import { isTauriRuntime } from "$lib/proxy";
+  import { goto } from "$app/navigation";
   import { appStore } from "$lib/state.svelte";
+  import { watchParty } from "$lib/watch-party.svelte";
+  import PartyChat from "./PartyChat.svelte";
   import { fileToSubtitleTrack, loadSubtitleBlobUrl } from "$lib/subtitles";
   import type { StreamSource, SubtitleTrack } from "$lib/types";
 
@@ -34,8 +36,6 @@
   } = $props();
 
   let videoEl = $state<HTMLVideoElement | null>(null);
-  let customUrl = $state("");
-  let customSources = $state<StreamSource[]>([]);
   let selectedId = $state("");
   let errorMessage = $state("");
   let hlsLevels = $state<Array<{ index: number; label: string }>>([]);
@@ -52,7 +52,7 @@
 
   const adblockOn = $derived(appStore.settings.adblockEnabled);
 
-  const allSources = $derived([...sources, ...customSources]);
+  const allSources = $derived(sources);
   const activeSource = $derived(
     allSources.find((s) => s.id === selectedId) ?? allSources[0] ?? null,
   );
@@ -191,6 +191,19 @@
     };
   });
 
+  let joinCode = $state("");
+
+  $effect(() => {
+    if (videoEl && activeSource?.kind === "hls") return watchParty.attach(videoEl);
+  });
+
+  $effect(() => {
+    const href = watchParty.redirect;
+    if (!href) return;
+    watchParty.redirect = null;
+    goto(href).catch(() => (watchParty.error = "Could not open the host's page."));
+  });
+
   $effect(() => {
     const idx = activeSubIndex;
     const tracks = allSubtitles;
@@ -247,28 +260,6 @@
     if (!videoEl || !onProgress) return;
     if (!Number.isFinite(videoEl.duration) || videoEl.duration <= 0) return;
     onProgress(videoEl.currentTime, videoEl.duration);
-  }
-
-  function addCustomUrl(event: SubmitEvent) {
-    event.preventDefault();
-    const raw = customUrl.trim();
-    if (!isHttpUrl(raw)) {
-      errorMessage = "Enter a valid http:// or https:// stream or embed URL.";
-      return;
-    }
-    const kind = detectStreamKind(raw);
-    const id = `custom-${Date.now()}`;
-    const entry: StreamSource = {
-      id,
-      label: `Direct ${kind.toUpperCase()}`,
-      provider: "Manual URL",
-      url: raw,
-      kind,
-    };
-    customSources = [...customSources, entry];
-    selectedId = id;
-    customUrl = "";
-    errorMessage = "";
   }
 
   async function handleSubtitleFile(event: Event) {
@@ -341,8 +332,7 @@
         {:else}
           <h3>No stream source configured yet</h3>
           <p>
-            Paste an HLS (<code>.m3u8</code>), MP4, or embed URL below, or check playback and proxy
-            preferences in Profile.
+            Check playback and proxy preferences in Profile.
           </p>
           <a href="/profile" class="btn btn-primary">
             Profile &amp; Settings
@@ -422,6 +412,38 @@
             </label>
           {/if}
 
+          {#if activeSource?.kind === "hls" || watchParty.role}
+            <div class="party">
+              {#if watchParty.role}
+                <span>
+                  Party <strong>{watchParty.code}</strong>
+                  {watchParty.role === "host" ? `(${watchParty.peers} joined)` : ""}
+                </span>
+                <button type="button" class="btn btn-secondary" onclick={() => watchParty.leave()}>
+                  Leave
+                </button>
+              {:else}
+                <button type="button" class="btn btn-secondary" onclick={() => watchParty.host()}>
+                  Host party
+                </button>
+                <input
+                  bind:value={joinCode}
+                  maxlength="6"
+                  placeholder="Code"
+                  aria-label="Watch party code"
+                />
+                <button
+                  type="button"
+                  class="btn btn-secondary"
+                  onclick={() => watchParty.join(joinCode)}
+                >
+                  Join
+                </button>
+              {/if}
+              {#if watchParty.error}<span class="party-error">{watchParty.error}</span>{/if}
+            </div>
+          {/if}
+
           {#if hasNextEpisode && onNextEpisode}
             <button type="button" class="btn btn-secondary next-btn" onclick={onNextEpisode}>
               Next Ep ›
@@ -431,15 +453,9 @@
       </div>
     {/if}
 
-  <form class="manual-bar" onsubmit={addCustomUrl}>
-    <input
-      type="url"
-      bind:value={customUrl}
-      placeholder="Paste direct .m3u8, .mp4, or embed URL to play immediately..."
-      aria-label="Direct stream URL"
-    />
-    <button type="submit" class="btn btn-secondary">Load URL</button>
-  </form>
+    {#if watchParty.role}
+      <PartyChat />
+    {/if}
   {/if}
 
   {#if downloadMovie && isTauriRuntime()}
@@ -618,25 +634,25 @@
     border-color: var(--border-strong);
   }
 
+  .party {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .party input {
+    width: 5rem;
+    text-transform: uppercase;
+  }
+
+  .party-error {
+    color: var(--danger, #e5484d);
+  }
+
   .next-btn {
     min-height: 34px;
     padding: 0.35rem 0.75rem;
     font-size: 0.82rem;
-  }
-
-  .manual-bar {
-    display: flex;
-    gap: 0.55rem;
-  }
-
-  .manual-bar input {
-    flex: 1;
-    min-width: 0;
-    padding: 0.55rem 0.85rem;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border);
-    background: var(--bg-elevated);
-    font-size: 0.88rem;
   }
 
   @media (max-width: 640px) {
@@ -665,13 +681,5 @@
       min-height: 44px;
     }
 
-    .manual-bar {
-      flex-direction: column;
-    }
-
-    .manual-bar input {
-      font-size: 1rem;
-      min-height: 44px;
-    }
   }
 </style>

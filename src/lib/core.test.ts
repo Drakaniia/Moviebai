@@ -522,3 +522,21 @@ describe("updater semver", () => {
     assert.equal(compareSemver("0.1.0", "0.2.0"), -1);
   });
 });
+
+import { isMsg } from "./watch-party-msg.ts";
+
+describe("watch party isMsg", () => {
+  it("accepts valid messages", () => {
+    assert.ok(isMsg({ k: "play", t: 12.5 }));
+    assert.ok(isMsg({ k: "sync", href: "/watch/1?s=2", t: 0, playing: false }));
+    assert.ok(isMsg({ k: "chat", text: "hi" }));
+  });
+  it("rejects malformed or hostile messages", () => {
+    for (const m of [null, "play", { k: "play" }, { k: "seek", t: NaN }, { k: "pause", t: -1 },
+      { k: "eval", t: 1 }, { k: "sync", href: "https://x.io", t: 1, playing: true },
+      { k: "sync", href: "//x.io", t: 1, playing: true }, { k: "sync", href: "/\\x.io", t: 1, playing: true },
+      { k: "sync", href: "/a", t: 1 }, { k: "chat", text: "  " }, { k: "chat", text: 5 },
+      { k: "chat", text: "x".repeat(301) }])
+      assert.equal(isMsg(m), false, JSON.stringify(m));
+  });
+});
