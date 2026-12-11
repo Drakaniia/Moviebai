@@ -5,7 +5,6 @@
   import VideoPlayer from "$lib/components/VideoPlayer.svelte";
   import { landscapeFullscreen } from "$lib/fullscreen";
   import {
-    isStreamFromProvider,
     prioritizeDefaultServer,
     rankStreamsByHealth,
     resolveAllStreams,
@@ -162,16 +161,16 @@
     )
       .then(async (res) => {
         if (cancelled) return;
-        const prioritized = prioritizeDefaultServer(res.streams, defaultServerId);
-        const hasDefaultMatch =
-          Boolean(defaultServerId) &&
-          prioritized.some((s) => isStreamFromProvider(s, defaultServerId));
-        const ordered = hasDefaultMatch
-          ? prioritized
-          : await rankStreamsByHealth(res.streams, useProxy, undefined, d.title);
+        // Default server first, the rest ordered by health ("automatic").
+        const ranked = await rankStreamsByHealth(res.streams, useProxy, undefined, d.title);
+        const ordered = prioritizeDefaultServer(ranked, defaultServerId);
         if (cancelled) return;
         streams = ordered;
         providerErrors = res.errors;
+        // Embeds report no playback time, so mark the title as started for Continue Watching.
+        const saved = appStore.getProgress(d.id, d.mediaType);
+        const sameEp = !saved || d.mediaType === "movie" || (saved.season === season && saved.episode === episode);
+        if (ordered[0]?.kind === "embed" && !(saved && sameEp)) recordProgress(0, 0);
       })
       .finally(() => {
         if (!cancelled) loadingStreams = false;
