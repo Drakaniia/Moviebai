@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import MediaCard from "$lib/components/MediaCard.svelte";
   import { appStore } from "$lib/state.svelte";
@@ -57,6 +58,17 @@
     error = "";
 
     const timer = setTimeout(() => {
+      // Keep q/type in the URL so Back from /watch restores this search.
+      const params = new URLSearchParams(page.url.searchParams);
+      if (currentQuery.trim()) params.set("q", currentQuery.trim());
+      else params.delete("q");
+      if (currentType !== "all") params.set("type", currentType);
+      else params.delete("type");
+      const qs = params.toString();
+      if (qs !== page.url.search.slice(1)) {
+        lastUrlSearch = qs ? `?${qs}` : "";
+        goto(`/search${lastUrlSearch}`, { replaceState: true, keepFocus: true, noScroll: true });
+      }
       searchOrDiscover(key, {
         query: currentQuery,
         mediaType: currentType,
