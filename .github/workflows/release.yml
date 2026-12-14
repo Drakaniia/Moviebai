@@ -35,6 +35,10 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - name: Fetch ffmpeg sidecar
+        shell: pwsh
+        run: ./scripts/fetch-ffmpeg.ps1
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -48,6 +52,7 @@ jobs:
           releaseDraft: false
           prerelease: false
           includeUpdaterJson: true
+          args: --config src-tauri/tauri.ffmpeg.conf.json
 
   release-android:
     needs: release-desktop
