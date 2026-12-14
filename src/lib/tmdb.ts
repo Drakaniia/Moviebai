@@ -425,6 +425,49 @@ export interface SearchFilterOptions {
   year?: string;
   providerId?: number;
   companyId?: number;
+  sort?: SortKey;
+  period?: PeriodKey;
+}
+
+export type SortKey = "popular" | "views" | "rating";
+export type PeriodKey = "all" | "week" | "month" | "year";
+
+/** ISO date (YYYY-MM-DD) for the start of a period window, or undefined for all time. */
+export function periodStart(period: PeriodKey | undefined, now = new Date()): string | undefined {
+  const days = { week: 7, month: 30, year: 365 }[period as Exclude<PeriodKey, "all">];
+  if (!days) return undefined;
+  return new Date(now.getTime() - days * 86_400_000).toISOString().slice(0, 10);
+}
+
+export function buildDiscoverParams(
+  targetType: MediaType,
+  opts: SearchFilterOptions,
+  now = new Date(),
+): Record<string, string | number | undefined> {
+  const sortBy =
+    opts.sort === "rating"
+      ? "vote_average.desc"
+      : opts.sort === "views"
+        ? "vote_count.desc"
+        : "popularity.desc";
+  const since = opts.year ? undefined : periodStart(opts.period, now);
+  const params: Record<string, string | number | undefined> = {
+    sort_by: sortBy,
+    // Without a vote floor, rating sort is topped by titles with a single 10/10 vote.
+    "vote_count.gte": opts.sort !== "rating" ? undefined : since ? 20 : 200,
+    with_genres: opts.genreId,
+    with_watch_providers: opts.providerId,
+    watch_region: opts.providerId ? "US" : undefined,
+    with_companies: opts.companyId,
+  };
+  if (opts.year) {
+    params[targetType === "movie" ? "primary_release_year" : "first_air_date_year"] = opts.year;
+  } else if (since) {
+    params[targetType === "movie" ? "primary_release_date.gte" : "first_air_date.gte"] = since;
+    params[targetType === "movie" ? "primary_release_date.lte" : "first_air_date.lte"] =
+      now.toISOString().slice(0, 10);
+  }
+  return params;
 }
 
 export async function searchOrDiscover(
@@ -434,15 +477,18 @@ export async function searchOrDiscover(
   const q = opts.query.trim();
 
   if (!apiKey.trim()) {
+    const since = opts.year ? undefined : periodStart(opts.period);
     const filtered = DEMO_DETAILS.filter((item) => {
       if (opts.mediaType !== "all" && item.mediaType !== opts.mediaType) return false;
       if (opts.genreId && !item.genreIds.includes(opts.genreId)) return false;
       if (opts.year && !item.releaseDate.startsWith(opts.year)) return false;
+      if (since && item.releaseDate && item.releaseDate < since) return false;
       if (q && !`${item.title} ${item.overview}`.toLowerCase().includes(q.toLowerCase())) {
         return false;
       }
       return true;
     });
+    if (opts.sort === "rating") filtered.sort((a, b) => b.voteAverage - a.voteAverage);
     return { items: filtered, isDemo: true };
   }
 
@@ -467,26 +513,15 @@ export async function searchOrDiscover(
   }
 
   const discoverFor = async (targetType: MediaType): Promise<MediaItem[]> => {
-    const params: Record<string, string | number | undefined> = {
-      sort_by: "popularity.desc",
-      with_genres: opts.genreId,
-      with_watch_providers: opts.providerId,
-      watch_region: opts.providerId ? "US" : undefined,
-      with_companies: opts.companyId,
-    };
-    if (opts.year) {
-      params[targetType === "movie" ? "primary_release_year" : "first_air_date_year"] =
-        opts.year;
-    }
     const data = await tmdbGet<{ results: TmdbRawItem[] }>(
       apiKey,
       `/discover/${targetType}`,
-      params,
+      buildDiscoverParams(targetType, opts),
     );
     return mapList(data.results, targetType);
   };
 
-  if (opts.mediaType === "all" && (opts.providerId || opts.companyId)) {
+  if (opts.mediaType === "all") {
     const [movies, tv] = await Promise.all([discoverFor("movie"), discoverFor("tv")]);
     const combined: MediaItem[] = [];
     const maxLen = Math.max(movies.length, tv.length);
@@ -497,8 +532,7 @@ export async function searchOrDiscover(
     return { items: combined, isDemo: false };
   }
 
-  const targetType: MediaType = opts.mediaType === "tv" ? "tv" : "movie";
-  return { items: await discoverFor(targetType), isDemo: false };
+  return { items: await discoverFor(opts.mediaType), isDemo: false };
 }
 
 type TmdbVideo = { key: string; site: string; type: string; official?: boolean };

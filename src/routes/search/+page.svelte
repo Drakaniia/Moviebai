@@ -3,12 +3,20 @@
   import { page } from "$app/state";
   import MediaCard from "$lib/components/MediaCard.svelte";
   import { appStore } from "$lib/state.svelte";
-  import { COMMON_GENRES, searchOrDiscover } from "$lib/tmdb";
+  import { COMMON_GENRES, searchOrDiscover, type PeriodKey, type SortKey } from "$lib/tmdb";
   import type { MediaItem, MediaType } from "$lib/types";
 
   function parseTypeParam(raw: string | null): "all" | MediaType {
     if (raw === "movie" || raw === "tv") return raw;
     return "all";
+  }
+
+  function parseSortParam(raw: string | null): SortKey {
+    return raw === "rating" || raw === "views" ? raw : "popular";
+  }
+
+  function parsePeriodParam(raw: string | null): PeriodKey {
+    return raw === "week" || raw === "month" || raw === "year" ? raw : "all";
   }
 
   function parseIntParam(raw: string | null): number | undefined {
@@ -19,11 +27,13 @@
 
   let query = $state(page.url.searchParams.get("q") ?? "");
   let mediaType = $state<"all" | MediaType>(parseTypeParam(page.url.searchParams.get("type")));
-  let genreId = $state<number | undefined>(undefined);
-  let year = $state("");
+  let genreId = $state<number | undefined>(parseIntParam(page.url.searchParams.get("genre")));
+  let year = $state(page.url.searchParams.get("year") ?? "");
   let providerId = $state<number | undefined>(parseIntParam(page.url.searchParams.get("provider")));
   let companyId = $state<number | undefined>(parseIntParam(page.url.searchParams.get("company")));
   let channelName = $state(page.url.searchParams.get("channel") ?? "");
+  let sort = $state<SortKey>(parseSortParam(page.url.searchParams.get("sort")));
+  let period = $state<PeriodKey>(parsePeriodParam(page.url.searchParams.get("period")));
 
   let results = $state<MediaItem[]>([]);
   let loading = $state(false);
@@ -39,9 +49,13 @@
     const params = page.url.searchParams;
     query = params.get("q") ?? "";
     mediaType = parseTypeParam(params.get("type"));
+    genreId = parseIntParam(params.get("genre"));
+    year = params.get("year") ?? "";
     providerId = parseIntParam(params.get("provider"));
     companyId = parseIntParam(params.get("company"));
     channelName = params.get("channel") ?? "";
+    sort = parseSortParam(params.get("sort"));
+    period = parsePeriodParam(params.get("period"));
   });
 
   $effect(() => {
@@ -52,18 +66,34 @@
     const currentYear = year.trim();
     const currentProvider = providerId;
     const currentCompany = companyId;
+    const currentSort = sort;
+    const currentPeriod = period;
 
     let cancelled = false;
     loading = true;
     error = "";
 
     const timer = setTimeout(() => {
-      // Keep q/type in the URL so Back from /watch restores this search.
+      // Keep active filters in the URL so Back from /watch restores this search.
+      const validYear = /^\d{4}$/.test(currentYear) ? currentYear : undefined;
       const params = new URLSearchParams(page.url.searchParams);
       if (currentQuery.trim()) params.set("q", currentQuery.trim());
       else params.delete("q");
       if (currentType !== "all") params.set("type", currentType);
       else params.delete("type");
+      if (currentGenre) params.set("genre", String(currentGenre));
+      else params.delete("genre");
+      if (validYear) params.set("year", validYear);
+      else params.delete("year");
+      if (currentProvider) params.set("provider", String(currentProvider));
+      else params.delete("provider");
+      if (currentCompany) params.set("company", String(currentCompany));
+      else params.delete("company");
+      if (!currentProvider && !currentCompany) params.delete("channel");
+      if (currentSort !== "popular") params.set("sort", currentSort);
+      else params.delete("sort");
+      if (currentPeriod !== "all") params.set("period", currentPeriod);
+      else params.delete("period");
       const qs = params.toString();
       if (qs !== page.url.search.slice(1)) {
         lastUrlSearch = qs ? `?${qs}` : "";
@@ -73,9 +103,11 @@
         query: currentQuery,
         mediaType: currentType,
         genreId: currentGenre,
-        year: /^\d{4}$/.test(currentYear) ? currentYear : undefined,
+        year: validYear,
         providerId: currentProvider,
         companyId: currentCompany,
+        sort: currentSort,
+        period: currentPeriod,
       })
         .then((res) => {
           if (cancelled) return;
@@ -141,13 +173,38 @@
         {/each}
       </select>
 
+      <select aria-label="Sort by" bind:value={sort} disabled={!!query.trim()}>
+        <option value="popular">Most Popular</option>
+        <option value="views">Most Viewed</option>
+        <option value="rating">Top Rated</option>
+      </select>
+
+      <select
+        aria-label="Release period"
+        value={period}
+        onchange={(e) => {
+          period = parsePeriodParam(e.currentTarget.value);
+          if (period !== "all") year = "";
+        }}
+        disabled={!!query.trim()}
+      >
+        <option value="all">All Time</option>
+        <option value="week">This Week</option>
+        <option value="month">This Month</option>
+        <option value="year">This Year</option>
+      </select>
+
       <input
         type="text"
         class="year-input"
         inputmode="numeric"
         maxlength="4"
         placeholder="Year"
-        bind:value={year}
+        value={year}
+        oninput={(e) => {
+          year = e.currentTarget.value;
+          if (/^\d{4}$/.test(year.trim())) period = "all";
+        }}
         aria-label="Release year"
       />
 
