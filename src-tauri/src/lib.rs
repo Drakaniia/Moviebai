@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tauri::webview::{NewWindowResponse, WebviewWindowBuilder};
+use tauri::Manager;
 use url::Url;
 
 mod downloads;
@@ -745,6 +746,7 @@ fn is_ad_url(raw: &str) -> bool {
 #[cfg(windows)]
 fn install_webview2_adblock(
     window: &tauri::WebviewWindow,
+    app: tauri::AppHandle,
     enabled: Arc<AtomicBool>,
     blocked_count: Arc<AtomicU64>,
 ) {
@@ -753,6 +755,7 @@ fn install_webview2_adblock(
         COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT,
         COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL, ICoreWebView2_22,
     };
+    use tauri::Emitter;
     use webview2_com::{take_pwstr, WebResourceRequestedEventHandler};
     use windows::Win32::UI::Shell::SHCreateMemStream;
     use windows_core::{Interface, HSTRING, PWSTR};
@@ -788,13 +791,32 @@ fn install_webview2_adblock(
                 let Some(args) = args else {
                     return Ok(());
                 };
-                if !enabled.load(Ordering::Relaxed) {
-                    return Ok(());
-                }
                 let request = args.Request()?;
                 let mut uri_ptr = PWSTR::null();
                 request.Uri(&mut uri_ptr)?;
                 let uri = take_pwstr(uri_ptr);
+
+                // Report playable media so the player can offer a native download.
+                if let Some(kind) = downloads::capture_kind(&uri) {
+                    let headers = request.Headers().ok();
+                    let header = |name: &str| -> Option<String> {
+                        let mut value = PWSTR::null();
+                        headers.as_ref()?.GetHeader(&HSTRING::from(name), &mut value).ok()?;
+                        Some(take_pwstr(value)).filter(|value| !value.is_empty())
+                    };
+                    let captured: HashMap<&str, String> = ["Referer", "Origin", "User-Agent"]
+                        .into_iter()
+                        .filter_map(|name| Some((name, header(name)?)))
+                        .collect();
+                    let _ = app.emit(
+                        "media-captured",
+                        serde_json::json!({ "url": uri, "kind": kind, "headers": captured }),
+                    );
+                }
+
+                if !enabled.load(Ordering::Relaxed) {
+                    return Ok(());
+                }
 
                 if !is_ad_url(&uri) {
                     return Ok(());
@@ -1286,8 +1308,8 @@ pub fn run() {
 
     let builder = tauri::Builder::default()
         .manage(state)
-        .manage(downloads::Downloads::default())
-        .plugin(tauri_plugin_opener::init());
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init());
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let builder = builder
@@ -1296,6 +1318,7 @@ pub fn run() {
 
     builder
         .setup(move |app| {
+            app.manage(downloads::Downloads::load(app.handle())?);
             if let Some(win_cfg) = app.config().app.windows.first().cloned() {
                 let enabled_popup = Arc::clone(&adblock_enabled);
                 let count_popup = Arc::clone(&blocked_count);
@@ -1326,7 +1349,7 @@ pub fn run() {
                     .build()?;
 
                 #[cfg(windows)]
-                install_webview2_adblock(&window, enabled_res, count_res);
+                install_webview2_adblock(&window, app.handle().clone(), enabled_res, count_res);
                 #[cfg(not(windows))]
                 let _ = (&window, enabled_res, count_res);
             }
@@ -1339,10 +1362,15 @@ pub fn run() {
             set_adblock_enabled,
             get_adblock_stats,
             downloads::list_downloads,
-            downloads::download_movie,
-            downloads::cancel_download,
-            downloads::offline_movie_url,
-            downloads::remove_download
+            downloads::download_folder,
+            downloads::set_download_folder,
+            downloads::probe_stream,
+            downloads::start_download,
+            downloads::pause_download,
+            downloads::resume_download,
+            downloads::remove_download,
+            downloads::offline_media,
+            downloads::finish_conversion
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
