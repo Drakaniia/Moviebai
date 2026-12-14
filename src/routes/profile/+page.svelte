@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import DownloadSettings from "#lib/components/DownloadSettings.svelte";
+  import Menu from "#lib/components/ui/Menu.svelte";
+  import Toggle from "#lib/components/ui/Toggle.svelte";
   import { isTauriRuntime } from "#lib/proxy";
   import { appStore } from "#lib/state.svelte";
   import { checkForUpdate, getAppVersion, type UpdateInfo } from "#lib/updater";
@@ -98,29 +100,26 @@
 
       <div class="setting-rows">
         <div class="setting-row">
-          <label class="setting-copy" for="default-server-select">
+          <div class="setting-copy">
             <strong>Default Server</strong>
             <p class="hint">
               Server used automatically when playing movies and TV shows.
             </p>
-          </label>
-          <select
-            id="default-server-select"
-            class="setting-select"
-            bind:value={defaultServerId}
-            onchange={savePreferences}
-          >
-            {#if vidfastProvider}
-              <option value={vidfastProvider.id}>{vidfastProvider.name}</option>
-            {/if}
-            <option value="">Auto (Fastest healthy)</option>
-            {#each otherProviders as provider (provider.id)}
-              <option value={provider.id}>{provider.name}</option>
-            {/each}
-          </select>
+          </div>
+          <Menu
+            label="Default Server"
+            align="end"
+            selected={defaultServerId}
+            items={[
+              ...(vidfastProvider ? [{ label: vidfastProvider.name, value: vidfastProvider.id }] : []),
+              { label: "Auto (Fastest healthy)", value: "" },
+              ...otherProviders.map((p) => ({ label: p.name, value: p.id })),
+            ]}
+            onselect={(v) => { defaultServerId = v; savePreferences(); }}
+          >{[vidfastProvider, ...otherProviders].find((p) => p?.id === defaultServerId)?.name ?? "Auto (Fastest healthy)"}</Menu>
         </div>
 
-        <label class="setting-row">
+        <div class="setting-row">
           <div class="setting-copy">
             <strong>Use Rust CORS Proxy (Tauri)</strong>
             <p class="hint">
@@ -128,14 +127,10 @@
               WebView CORS restrictions and forward custom headers.
             </p>
           </div>
-          <input
-            type="checkbox"
-            bind:checked={useRustProxy}
-            onchange={savePreferences}
-          />
-        </label>
+          <Toggle bare label="Use Rust CORS Proxy (Tauri)" bind:checked={useRustProxy} onchange={savePreferences} />
+        </div>
 
-        <label class="setting-row">
+        <div class="setting-row">
           <div class="setting-copy">
             <strong>Built-in Player Adblocker</strong>
             <p class="hint">
@@ -143,24 +138,16 @@
               embeds and HLS streams.
             </p>
           </div>
-          <input
-            type="checkbox"
-            bind:checked={adblockEnabled}
-            onchange={savePreferences}
-          />
-        </label>
+          <Toggle bare label="Built-in Player Adblocker" bind:checked={adblockEnabled} onchange={savePreferences} />
+        </div>
 
-        <label class="setting-row">
+        <div class="setting-row">
           <div class="setting-copy">
             <strong>Show Server Dropdown</strong>
             <p class="hint">Adds a server selector to the player toolbar.</p>
           </div>
-          <input
-            type="checkbox"
-            bind:checked={showServerPicker}
-            onchange={savePreferences}
-          />
-        </label>
+          <Toggle bare label="Show Server Dropdown" bind:checked={showServerPicker} onchange={savePreferences} />
+        </div>
 
         <div class="setting-row setting-row--static">
           <div class="setting-copy">
@@ -176,7 +163,7 @@
             {#if availableUpdate}
               <button
                 type="button"
-                class="btn btn-primary version-btn"
+                class="btn btn-primary btn-sm"
                 onclick={() => availableUpdate?.install()}
               >
                 {availableUpdate.kind === "desktop" ? "Update & Restart" : "Download"}
@@ -184,7 +171,7 @@
             {:else}
               <button
                 type="button"
-                class="btn btn-secondary version-btn"
+                class="btn btn-secondary btn-sm"
                 onclick={handleCheckUpdate}
                 disabled={checkingUpdate}
               >
@@ -331,28 +318,7 @@
     max-width: 56ch;
   }
 
-  .setting-row input[type="checkbox"] {
-    margin: 0.2rem 0 0;
-    width: 18px;
-    height: 18px;
-    accent-color: var(--accent);
-    flex-shrink: 0;
-    cursor: pointer;
-  }
 
-  .setting-select {
-    min-width: 190px;
-    max-width: 100%;
-    min-height: 40px;
-    padding: 0.45rem 0.75rem;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border-strong);
-    background: var(--bg-card);
-    color: var(--text);
-    font-size: 0.88rem;
-    font-weight: 500;
-    flex-shrink: 0;
-  }
 
   .setting-row--static {
     cursor: default;
@@ -364,11 +330,6 @@
     flex-shrink: 0;
   }
 
-  .version-btn {
-    min-height: 38px;
-    padding: 0.4rem 0.85rem;
-    font-size: 0.84rem;
-  }
 
   @media (max-width: 720px) {
     .profile-grid {
@@ -380,10 +341,5 @@
       flex-wrap: wrap;
     }
 
-    .setting-select {
-      width: 100%;
-      min-height: 44px;
-      font-size: 1rem;
-    }
   }
 </style>
