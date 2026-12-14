@@ -4,6 +4,7 @@ import {
   detectStreamKind,
   expandEmbedTemplate,
   isHttpUrl,
+  parseEmbedProgress,
   parseStremioStreams,
   prioritizeDefaultServer,
   rankStreamsByHealth,
@@ -12,6 +13,7 @@ import {
 } from "./providers.ts";
 import { isMobilePhoneDevice } from "./fullscreen.ts";
 import {
+  formatProgressSubtitle,
   loadSettings,
   loadWatchProgress,
   loadWatchlist,
@@ -24,16 +26,18 @@ import {
 import { srtToVtt } from "./subtitles.ts";
 import {
   EXPLORE_CHANNELS,
+  buildDiscoverParams,
   fetchExploreChannels,
   genreNames,
   isBearerToken,
   mapTmdbItem,
   pickTrailerKey,
   tmdbImage,
+  periodStart,
 } from "./tmdb.ts";
 import { DEFAULT_PROVIDERS } from "./default-providers.ts";
 import { filterHlsPlaylist, isAdHost, isAdUrl } from "./adblock.ts";
-import { compareSemver } from "./updater.ts";
+import { compareSemver, getAppVersion } from "./updater.ts";
 
 describe("automatic servers", () => {
   it("loads defaults on a fresh install and preserves saved disabled servers", () => {
@@ -538,5 +542,64 @@ describe("watch party isMsg", () => {
       { k: "sync", href: "/a", t: 1 }, { k: "chat", text: "  " }, { k: "chat", text: 5 },
       { k: "chat", text: "x".repeat(301) }])
       assert.equal(isMsg(m), false, JSON.stringify(m));
+  });
+});
+
+describe("periodStart", () => {
+  it("returns the window start date, or undefined for all time", () => {
+    const now = new Date("2026-12-11T12:00:00Z");
+    assert.equal(periodStart("week", now), "2026-12-04");
+    assert.equal(periodStart("month", now), "2026-11-11");
+    assert.equal(periodStart("year", now), "2025-12-11");
+    assert.equal(periodStart("all", now), undefined);
+    assert.equal(periodStart(undefined, now), undefined);
+  });
+});
+
+describe("buildDiscoverParams", () => {
+  it("maps views/rating/popular sorts and lets explicit year override period", () => {
+    const now = new Date("2026-12-11T12:00:00Z");
+    const views = buildDiscoverParams("movie", { query: "", mediaType: "movie", sort: "views", period: "month" }, now);
+    assert.equal(views.sort_by, "vote_count.desc");
+    assert.equal(views["primary_release_date.gte"], "2026-11-11");
+    assert.equal(views["primary_release_date.lte"], "2026-12-11");
+
+    const ratedYear = buildDiscoverParams("tv", { query: "", mediaType: "tv", sort: "rating", period: "week", year: "2022" }, now);
+    assert.equal(ratedYear.sort_by, "vote_average.desc");
+    assert.equal(ratedYear["vote_count.gte"], 200);
+    assert.equal(ratedYear.first_air_date_year, "2022");
+    assert.equal(ratedYear["first_air_date.gte"], undefined);
+  });
+});
+
+describe("resume helpers", () => {
+  it("formats continue watching labels cleanly for embeds and timed streams", () => {
+    const base = { id: 1, title: "X", posterPath: null, backdropPath: null, updatedAt: 1 };
+    assert.equal(formatProgressSubtitle({ ...base, mediaType: "movie", position: 0, duration: 0 }), "Resume");
+    assert.equal(formatProgressSubtitle({ ...base, mediaType: "movie", position: 125, duration: 600 }), "2m watched");
+    assert.equal(formatProgressSubtitle({ ...base, mediaType: "tv", season: 2, episode: 4, position: 0, duration: 0 }), "S2 · E4");
+    assert.equal(formatProgressSubtitle({ ...base, mediaType: "tv", season: 2, episode: 4, position: 190, duration: 2400 }), "S2 · E4 · 3m");
+  });
+
+  it("parses valid embed postMessage progress payloads and rejects invalid ones", () => {
+    assert.deepEqual(
+      parseEmbedProgress({ type: "PLAYER_EVENT", data: { event: "timeupdate", currentTime: 90, duration: 3600 } }),
+      { position: 90, duration: 3600 },
+    );
+    assert.deepEqual(
+      parseEmbedProgress({ type: "MEDIA_DATA", data: { progress: { watched: 45, duration: 1200 } } }),
+      { position: 45, duration: 1200 },
+    );
+    assert.deepEqual(
+      parseEmbedProgress(JSON.stringify({ timestamp: 30, duration: 600 })),
+      { position: 30, duration: 600 },
+    );
+    for (const bad of [null, "not json", "{bad", { currentTime: -1, duration: 10 }, { currentTime: 50, duration: 10 }, { currentTime: 5, duration: 0 }]) {
+      assert.equal(parseEmbedProgress(bad), null);
+    }
+  });
+
+  it("returns fallback app version outside Tauri", async () => {
+    assert.match(await getAppVersion(), /^\d+\.\d+\.\d+/);
   });
 });

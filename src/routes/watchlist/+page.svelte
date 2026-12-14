@@ -1,6 +1,7 @@
 <script lang="ts">
   import MediaCard from "$lib/components/MediaCard.svelte";
   import { appStore } from "$lib/state.svelte";
+  import { formatProgressSubtitle } from "$lib/storage";
 </script>
 
 <div class="list-page">
@@ -48,9 +49,7 @@
                 genreIds: [],
               }}
               progressRatio={entry.duration > 0 ? entry.position / entry.duration : 0}
-              subtitle={entry.mediaType === "tv" && entry.season && entry.episode
-                ? `S${entry.season} · E${entry.episode}`
-                : `${Math.floor(entry.position / 60)}m watched`}
+              subtitle={formatProgressSubtitle(entry)}
               href={`/watch?type=${entry.mediaType}&id=${entry.id}${
                 entry.season ? `&s=${entry.season}&e=${entry.episode ?? 1}` : ""
               }`}

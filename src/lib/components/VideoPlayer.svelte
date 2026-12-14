@@ -5,6 +5,7 @@
   import type { DownloadMovie } from "$lib/downloads.svelte";
   import { landscapeFullscreen } from "$lib/fullscreen";
   import { createMoviebaiHlsLoader } from "$lib/hls-loader";
+  import { parseEmbedProgress } from "$lib/providers";
   import { isTauriRuntime } from "$lib/proxy";
   import { goto } from "$app/navigation";
   import { appStore } from "$lib/state.svelte";
@@ -69,7 +70,8 @@
   const hasToolbarControls = $derived(
     showServerPicker ||
       hlsLevels.length > 1 ||
-      (Boolean(activeSource) && activeSource?.kind !== "embed") ||
+      Boolean(activeSource) ||
+      Boolean(watchParty.role) ||
       (hasNextEpisode && Boolean(onNextEpisode)),
   );
 
@@ -194,7 +196,35 @@
   let joinCode = $state("");
 
   $effect(() => {
-    if (videoEl && activeSource?.kind === "hls") return watchParty.attach(videoEl);
+    if (videoEl && (activeSource?.kind === "hls" || activeSource?.kind === "mp4")) {
+      return watchParty.attach(videoEl);
+    }
+    if (activeSource?.kind === "embed" && watchParty.role === "host") {
+      void activeSource.url;
+      watchParty.syncPage();
+    }
+  });
+
+  $effect(() => {
+    const src = activeSource;
+    if (!src || src.kind !== "embed" || !onProgress) return;
+    let expectedOrigin = "";
+    try {
+      expectedOrigin = new URL(src.url).origin;
+    } catch {
+      return;
+    }
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== expectedOrigin) return;
+      const parsed = parseEmbedProgress(event.data);
+      if (!parsed) return;
+      const now = Date.now();
+      if (now - lastSavedTime < 5000) return;
+      lastSavedTime = now;
+      onProgress(parsed.position, parsed.duration);
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
   });
 
   $effect(() => {
@@ -412,12 +442,15 @@
             </label>
           {/if}
 
-          {#if activeSource?.kind === "hls" || watchParty.role}
+          {#if activeSource || watchParty.role}
             <div class="party">
               {#if watchParty.role}
                 <span>
                   Party <strong>{watchParty.code}</strong>
                   {watchParty.role === "host" ? `(${watchParty.peers} joined)` : ""}
+                  {#if activeSource?.kind === "embed"}
+                    <small class="party-mode">· chat &amp; page sync</small>
+                  {/if}
                 </span>
                 <button type="button" class="btn btn-secondary" onclick={() => watchParty.leave()}>
                   Leave
@@ -647,6 +680,11 @@
 
   .party-error {
     color: var(--danger, #e5484d);
+  }
+
+  .party-mode {
+    color: var(--text-muted);
+    font-size: 0.76rem;
   }
 
   .next-btn {

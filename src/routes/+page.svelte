@@ -4,6 +4,7 @@
   import MediaCard from "$lib/components/MediaCard.svelte";
   import MediaRow from "$lib/components/MediaRow.svelte";
   import { appStore } from "$lib/state.svelte";
+  import { formatProgressSubtitle } from "$lib/storage";
   import {
     EXPLORE_CHANNELS,
     fetchExploreChannels,
@@ -80,26 +81,34 @@
         </div>
         <div class="continue-grid">
           {#each appStore.progress as entry (`${entry.mediaType}-${entry.id}`)}
-            <MediaCard
-              item={{
-                id: entry.id,
-                mediaType: entry.mediaType,
-                title: entry.title,
-                overview: "",
-                posterPath: entry.posterPath,
-                backdropPath: entry.backdropPath,
-                releaseDate: "",
-                voteAverage: 0,
-                genreIds: [],
-              }}
-              progressRatio={entry.duration > 0 ? entry.position / entry.duration : 0}
-              subtitle={entry.mediaType === "tv" && entry.season && entry.episode
-                ? `S${entry.season} · E${entry.episode}`
-                : `${Math.floor(entry.position / 60)}m watched`}
-              href={`/watch?type=${entry.mediaType}&id=${entry.id}${
-                entry.season ? `&s=${entry.season}&e=${entry.episode ?? 1}` : ""
-              }`}
-            />
+            <div class="continue-card">
+              <MediaCard
+                item={{
+                  id: entry.id,
+                  mediaType: entry.mediaType,
+                  title: entry.title,
+                  overview: "",
+                  posterPath: entry.posterPath,
+                  backdropPath: entry.backdropPath,
+                  releaseDate: "",
+                  voteAverage: 0,
+                  genreIds: [],
+                }}
+                progressRatio={entry.duration > 0 ? entry.position / entry.duration : 0}
+                subtitle={formatProgressSubtitle(entry)}
+                href={`/watch?type=${entry.mediaType}&id=${entry.id}${
+                  entry.season ? `&s=${entry.season}&e=${entry.episode ?? 1}` : ""
+                }`}
+              />
+              <button
+                type="button"
+                class="continue-dismiss"
+                aria-label={`Remove ${entry.title} from Continue Watching`}
+                onclick={() => appStore.removeProgress(entry.id, entry.mediaType)}
+              >
+                ×
+              </button>
+            </div>
           {/each}
         </div>
       </div>
@@ -188,6 +197,50 @@
 
   .continue-grid::-webkit-scrollbar {
     display: none;
+  }
+
+  .continue-card {
+    position: relative;
+  }
+
+  .continue-dismiss {
+    position: absolute;
+    top: 6px;
+    right: 40px;
+    z-index: 12;
+    width: 24px;
+    height: 24px;
+    border: 0;
+    border-radius: 999px;
+    background: rgba(5, 8, 17, 0.72);
+    color: rgba(255, 255, 255, 0.85);
+    font-size: 0.95rem;
+    line-height: 1;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 160ms ease, background-color 160ms ease;
+  }
+
+  .continue-card:hover .continue-dismiss,
+  .continue-card:focus-within .continue-dismiss,
+  .continue-dismiss:focus-visible {
+    opacity: 1;
+  }
+
+  .continue-dismiss:hover {
+    background: rgba(229, 57, 53, 0.85);
+    color: #fff;
+  }
+
+  @media (pointer: coarse) {
+    .continue-dismiss {
+      opacity: 0.9;
+      width: 32px;
+      height: 32px;
+      right: 44px;
+    }
   }
 
   @media (max-width: 1180px) {

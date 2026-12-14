@@ -178,3 +178,13 @@ export function removeWatchProgress(
   writeJson(storage, KEYS.progress, next);
   return next;
 }
+
+export function formatProgressSubtitle(entry: WatchProgress): string {
+  const mins = Math.floor(entry.position / 60);
+  if (entry.mediaType === "tv" && entry.season && entry.episode) {
+    return mins > 0
+      ? `S${entry.season} · E${entry.episode} · ${mins}m`
+      : `S${entry.season} · E${entry.episode}`;
+  }
+  return mins > 0 ? `${mins}m watched` : "Resume";
+}

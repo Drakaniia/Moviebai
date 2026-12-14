@@ -60,6 +60,12 @@ class WatchParty {
     this.chat = [...this.chat.slice(-99), { mine, text }];
   }
 
+  /** Notify connected guests when the host opens a new page/episode (including embeds). */
+  syncPage() {
+    const sync = this.syncMsg();
+    if (sync) this.broadcast(sync);
+  }
+
   /** Bind the active <video>. Returns a detach function. */
   attach(video: HTMLVideoElement) {
     this.video = video;
@@ -133,9 +139,14 @@ class WatchParty {
   }
 
   private syncMsg(): Msg | null {
+    if (this.role !== "host") return null;
     const v = this.video;
-    if (this.role !== "host" || !v) return null;
-    return { k: "sync", href: location.pathname + location.search, t: v.currentTime, playing: !v.paused };
+    return {
+      k: "sync",
+      href: location.pathname + location.search,
+      t: v ? v.currentTime : 0,
+      playing: v ? !v.paused : false,
+    };
   }
 
   private broadcast(msg: Msg, except?: DataConnection) {

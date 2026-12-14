@@ -360,3 +360,37 @@ export function prioritizeDefaultServer(
   if (preferred.length === 0) return streams;
   return [...preferred, ...streams.filter((s) => !isStreamFromProvider(s, id))];
 }
+
+/** Parse progress payloads posted by VidFast / VidLink / Videasy embed iframes. */
+export function parseEmbedProgress(data: unknown): { position: number; duration: number } | null {
+  let payload: unknown = data;
+  if (typeof payload === "string") {
+    if (payload.length > 16_384 || !payload.trim().startsWith("{")) return null;
+    try {
+      payload = JSON.parse(payload);
+    } catch {
+      return null;
+    }
+  }
+  if (!payload || typeof payload !== "object") return null;
+  const obj = payload as Record<string, unknown>;
+
+  const valid = (pos: unknown, dur: unknown) => {
+    if (typeof pos !== "number" || typeof dur !== "number") return null;
+    if (!Number.isFinite(pos) || !Number.isFinite(dur) || pos < 0 || dur <= 0 || pos > dur + 5) {
+      return null;
+    }
+    return { position: pos, duration: dur };
+  };
+
+  if (obj.type === "PLAYER_EVENT" && obj.data && typeof obj.data === "object") {
+    const d = obj.data as Record<string, unknown>;
+    return valid(d.currentTime, d.duration);
+  }
+  if (obj.type === "MEDIA_DATA" && obj.data && typeof obj.data === "object") {
+    const d = obj.data as Record<string, unknown>;
+    const prog = d.progress as Record<string, unknown> | undefined;
+    if (prog && typeof prog === "object") return valid(prog.watched, prog.duration);
+  }
+  return valid(obj.currentTime ?? obj.timestamp, obj.duration);
+}

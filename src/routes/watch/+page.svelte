@@ -1,6 +1,7 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
+  import { untrack } from "svelte";
   import MediaRow from "$lib/components/MediaRow.svelte";
   import VideoPlayer from "$lib/components/VideoPlayer.svelte";
   import { landscapeFullscreen } from "$lib/fullscreen";
@@ -17,6 +18,9 @@
     page.url.searchParams.get("type") === "tv" ? "tv" : "movie",
   );
   const mediaId = $derived(Number(page.url.searchParams.get("id") || 0));
+  const hasExplicitEpisode = $derived(
+    page.url.searchParams.has("s") || page.url.searchParams.has("e"),
+  );
   const paramSeason = $derived(Math.max(1, Number(page.url.searchParams.get("s") || 1)));
   const paramEpisode = $derived(Math.max(1, Number(page.url.searchParams.get("e") || 1)));
 
@@ -61,8 +65,21 @@
   );
 
   $effect(() => {
-    selectedSeason = paramSeason;
-    selectedEpisode = paramEpisode;
+    const id = mediaId;
+    const type = mediaType;
+    const explicit = hasExplicitEpisode;
+    const s = paramSeason;
+    const e = paramEpisode;
+    if (!explicit && type === "tv" && id) {
+      const saved = untrack(() => appStore.getProgress(id, "tv"));
+      if (saved?.season && saved?.episode) {
+        selectedSeason = saved.season;
+        selectedEpisode = saved.episode;
+        return;
+      }
+    }
+    selectedSeason = s;
+    selectedEpisode = e;
   });
 
   $effect(() => {
@@ -181,6 +198,14 @@
     };
   });
 
+  function goBack() {
+    if (window.history.length > 1) {
+      window.history.back();
+    } else {
+      goto("/");
+    }
+  }
+
   function selectEpisode(season: number, episode: number) {
     selectedSeason = season;
     selectedEpisode = episode;
@@ -234,7 +259,7 @@
     {:else if detail}
       <div class="watch-header">
         <div class="watch-title-block">
-          <a href="/" class="back-link">← Back to Browse</a>
+          <button type="button" class="back-link" onclick={goBack}>← Back</button>
           <h1>
             {detail.title}
             {#if detail.mediaType === "tv"}
@@ -458,9 +483,13 @@
 
   .back-link {
     display: inline-block;
+    border: 0;
+    background: transparent;
+    padding: 0;
     font-size: 0.84rem;
     color: var(--text-muted);
     margin-bottom: 0.25rem;
+    cursor: pointer;
   }
 
   .back-link:hover {

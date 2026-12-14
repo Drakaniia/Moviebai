@@ -22,6 +22,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -36,11 +37,46 @@ class MainActivity : TauriActivity() {
   @Volatile
   private var adblockEnabled = true
 
+  private var appWebView: WebView? = null
+  private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+
+  private val fullscreenBackCallback = object : OnBackPressedCallback(false) {
+    override fun handleOnBackPressed() {
+      val cb = customViewCallback
+      if (cb != null) {
+        customViewCallback = null
+        immersiveRequested = false
+        applySystemBars(false)
+        syncFullscreenBackEnabled()
+        cb.onCustomViewHidden()
+        return
+      }
+      if (immersiveRequested) {
+        immersiveRequested = false
+        applySystemBars(false)
+        syncFullscreenBackEnabled()
+        appWebView?.evaluateJavascript(
+          "if (document.fullscreenElement) { document.exitFullscreen().catch(function(){}); } document.body.classList.remove('is-video-fullscreen');",
+          null
+        )
+        return
+      }
+      syncFullscreenBackEnabled()
+    }
+  }
+
+  private fun syncFullscreenBackEnabled() {
+    fullscreenBackCallback.isEnabled = customViewCallback != null || immersiveRequested
+  }
+
   private inner class AndroidBridge(private val webView: WebView) {
     @JavascriptInterface
     fun setImmersive(enabled: Boolean) {
       immersiveRequested = enabled
-      runOnUiThread { applySystemBars(enabled) }
+      runOnUiThread {
+        applySystemBars(enabled)
+        syncFullscreenBackEnabled()
+      }
     }
 
     @JavascriptInterface
@@ -55,10 +91,12 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    onBackPressedDispatcher.addCallback(this, fullscreenBackCallback)
   }
 
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
+    appWebView = webView
     webView.addJavascriptInterface(AndroidBridge(webView), "MoviebaiAndroid")
     webView.settings.javaScriptCanOpenWindowsAutomatically = !adblockEnabled
     webView.settings.setSupportMultipleWindows(true)
@@ -84,6 +122,7 @@ class MainActivity : TauriActivity() {
       immersiveRequested = false
     }
     applySystemBars(immersiveRequested)
+    syncFullscreenBackEnabled()
   }
 
   override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -208,10 +247,14 @@ class MainActivity : TauriActivity() {
     }
 
     override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+      customViewCallback = callback
+      syncFullscreenBackEnabled()
       delegate?.onShowCustomView(view, callback) ?: super.onShowCustomView(view, callback)
     }
 
     override fun onHideCustomView() {
+      customViewCallback = null
+      syncFullscreenBackEnabled()
       delegate?.onHideCustomView() ?: super.onHideCustomView()
     }
 
