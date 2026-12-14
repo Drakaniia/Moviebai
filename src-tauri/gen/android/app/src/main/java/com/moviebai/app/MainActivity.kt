@@ -2,6 +2,10 @@ package com.moviebai.app
 
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMuxer
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Bundle
@@ -29,6 +33,9 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewCompat
 import java.io.ByteArrayInputStream
+import java.io.File
+import java.nio.ByteBuffer
+import org.json.JSONObject
 
 class MainActivity : TauriActivity() {
   @Volatile
@@ -85,6 +92,82 @@ class MainActivity : TauriActivity() {
       runOnUiThread {
         webView.settings.javaScriptCanOpenWindowsAutomatically = !enabled
       }
+    }
+
+    /** Converts a finished HLS download (.ts) to .mp4 next to it, then reports back to the web app. */
+    @JavascriptInterface
+    fun remuxToMp4(key: String, input: String) {
+      Thread {
+        val error = try {
+          remux(File(input), File(input.removeSuffix(".ts") + ".mp4"))
+          null
+        } catch (e: Exception) {
+          e.message ?: e.javaClass.simpleName
+        }
+        val result = JSONObject().put("key", key).put("error", error ?: JSONObject.NULL)
+        runOnUiThread {
+          webView.evaluateJavascript("window.__moviebaiRemuxed && window.__moviebaiRemuxed($result)", null)
+        }
+      }.start()
+    }
+  }
+
+  private fun remux(input: File, output: File) {
+    val extractor = MediaExtractor()
+    var muxer: MediaMuxer? = null
+    try {
+      extractor.setDataSource(input.absolutePath)
+      muxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+      val tracks = HashMap<Int, Int>()
+      for (i in 0 until extractor.trackCount) {
+        val mime = extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME) ?: continue
+        if (mime.startsWith("video/") || mime.startsWith("audio/")) {
+          extractor.selectTrack(i)
+          tracks[i] = muxer.addTrack(extractor.getTrackFormat(i))
+        }
+      }
+      if (tracks.isEmpty()) throw IllegalStateException("No audio or video tracks found")
+      muxer.start()
+      val buffer = ByteBuffer.allocate(4 * 1024 * 1024)
+      val info = MediaCodec.BufferInfo()
+      while (true) {
+        val size = extractor.readSampleData(buffer, 0)
+        if (size < 0) break
+        info.set(0, size, extractor.sampleTime, extractor.sampleFlags and MediaCodec.BUFFER_FLAG_KEY_FRAME)
+        muxer.writeSampleData(tracks.getValue(extractor.sampleTrackIndex), buffer, info)
+        extractor.advance()
+      }
+      muxer.stop()
+    } catch (e: Exception) {
+      output.delete()
+      throw e
+    } finally {
+      extractor.release()
+      runCatching { muxer?.release() }
+    }
+  }
+
+  /** Tells the web app about media the embedded players load, so Download can save the real stream. */
+  private fun reportCapturedMedia(view: WebView, request: WebResourceRequest) {
+    val uri = request.url
+    if (uri.scheme != "http" && uri.scheme != "https") return
+    if (uri.host in APP_HOSTS || isAdUrl(uri.toString())) return
+    val path = uri.path.orEmpty().lowercase()
+    val kind = when {
+      path.endsWith(".m3u8") || uri.toString().lowercase().contains(".m3u8") -> "hls"
+      path.endsWith(".mp4") || path.endsWith(".webm") || path.endsWith(".mkv") -> "file"
+      path.endsWith(".vtt") || path.endsWith(".srt") -> "subtitle"
+      else -> return
+    }
+    val headers = JSONObject()
+    for ((name, value) in request.requestHeaders) {
+      if (name.equals("Referer", true) || name.equals("Origin", true) || name.equals("User-Agent", true)) {
+        headers.put(name, value)
+      }
+    }
+    val media = JSONObject().put("url", uri.toString()).put("kind", kind).put("headers", headers)
+    view.post {
+      view.evaluateJavascript("window.__moviebaiCaptured && window.__moviebaiCaptured($media)", null)
     }
   }
 
@@ -151,6 +234,7 @@ class MainActivity : TauriActivity() {
       view: WebView,
       request: WebResourceRequest
     ): WebResourceResponse? {
+      reportCapturedMedia(view, request)
       if (adblockEnabled && !request.isForMainFrame) {
         val url = request.url.toString()
         if (isAdUrl(url)) {
