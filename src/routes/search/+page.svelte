@@ -2,9 +2,23 @@
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import MediaCard from "#lib/components/MediaCard.svelte";
+  import Menu from "#lib/components/ui/Menu.svelte";
+  import Segmented from "#lib/components/ui/Segmented.svelte";
   import { appStore } from "#lib/state.svelte";
   import { COMMON_GENRES, searchOrDiscover, type PeriodKey, type SortKey } from "#lib/tmdb";
   import type { MediaItem, MediaType } from "#lib/types";
+
+  const SORTS = [
+    { label: "Most Popular", value: "popular" },
+    { label: "Most Viewed", value: "views" },
+    { label: "Top Rated", value: "rating" },
+  ];
+  const PERIODS = [
+    { label: "All Time", value: "all" },
+    { label: "This Week", value: "week" },
+    { label: "This Month", value: "month" },
+    { label: "This Year", value: "year" },
+  ];
 
   function parseTypeParam(raw: string | null): "all" | MediaType {
     if (raw === "movie" || raw === "tv") return raw;
@@ -146,54 +160,41 @@
     </div>
 
     <div class="filter-row">
-      <div class="segmented" role="group" aria-label="Media type">
-        <button type="button" class:active={mediaType === "all"} onclick={() => (mediaType = "all")}>
-          ALL
-        </button>
-        <button
-          type="button"
-          class:active={mediaType === "movie"}
-          onclick={() => (mediaType = "movie")}
-        >
-          MOVIES
-        </button>
-        <button type="button" class:active={mediaType === "tv"} onclick={() => (mediaType = "tv")}>
-          TV SHOWS
-        </button>
-      </div>
+      <Segmented
+        label="Media type"
+        bind:value={mediaType}
+        options={[
+          { label: "All", value: "all" },
+          { label: "Movies", value: "movie" },
+          { label: "TV Shows", value: "tv" },
+        ]}
+      />
 
-      <select
-        aria-label="Filter by genre"
-        value={genreId ?? ""}
-        onchange={(e) => (genreId = e.currentTarget.value ? Number(e.currentTarget.value) : undefined)}
-      >
-        <option value="">All Genres</option>
-        {#each COMMON_GENRES as g (g.id)}
-          <option value={g.id}>{g.name}</option>
-        {/each}
-      </select>
+      <Menu
+        label="Filter by genre"
+        selected={String(genreId ?? "")}
+        items={[{ label: "All Genres", value: "" }, ...COMMON_GENRES.map((g) => ({ label: g.name, value: String(g.id) }))]}
+        onselect={(v) => (genreId = v ? Number(v) : undefined)}
+      >{COMMON_GENRES.find((g) => g.id === genreId)?.name ?? "All Genres"}</Menu>
 
-      <select aria-label="Sort by" bind:value={sort} disabled={!!query.trim()}>
-        <option value="popular">Most Popular</option>
-        <option value="views">Most Viewed</option>
-        <option value="rating">Top Rated</option>
-      </select>
+      <Menu
+        label="Sort by"
+        selected={sort}
+        disabled={!!query.trim()}
+        items={SORTS}
+        onselect={(v) => (sort = parseSortParam(v))}
+      >{SORTS.find((s) => s.value === sort)?.label}</Menu>
 
-      <select
-        aria-label="Release period"
-        value={period}
-        onchange={(e) => {
-          period = parsePeriodParam(e.currentTarget.value);
+      <Menu
+        label="Release period"
+        selected={period}
+        disabled={!!query.trim()}
+        items={PERIODS}
+        onselect={(v) => {
+          period = parsePeriodParam(v);
           if (period !== "all") year = "";
         }}
-        disabled={!!query.trim()}
-      >
-        <option value="all">All Time</option>
-        <option value="week">This Week</option>
-        <option value="month">This Month</option>
-        <option value="year">This Year</option>
-      </select>
-
+      >{PERIODS.find((o) => o.value === period)?.label}</Menu>
       <input
         type="text"
         class="year-input"
@@ -303,45 +304,6 @@
     cursor: pointer;
   }
 
-  .segmented {
-    display: inline-flex;
-    gap: 1.25rem;
-  }
-
-  .segmented button {
-    position: relative;
-    border: 0;
-    background: transparent;
-    padding: 4px 0 6px;
-    font-size: 11.5px;
-    font-weight: 600;
-    letter-spacing: 0.14em;
-    color: var(--text-muted);
-    transition: color 160ms ease;
-  }
-
-  .segmented button:hover,
-  .segmented button.active {
-    color: var(--text);
-  }
-
-  .segmented button::after {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 1px;
-    background: var(--text);
-    transform: scaleX(0);
-    transition: transform 200ms cubic-bezier(0.22, 0.61, 0.36, 1);
-  }
-
-  .segmented button.active::after {
-    transform: scaleX(1);
-  }
-
-  select,
   .year-input {
     height: 36px;
     padding: 0 0.75rem;
@@ -392,21 +354,8 @@
       min-height: 44px;
     }
 
-    .segmented {
-      width: 100%;
-      justify-content: space-between;
-    }
-
-    .segmented button,
     .channel-chip {
       min-height: 44px;
-    }
-
-    select {
-      flex: 1;
-      min-width: 0;
-      height: 44px;
-      font-size: 1rem;
     }
 
     .year-input {
