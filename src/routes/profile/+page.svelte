@@ -1,12 +1,49 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { appStore } from "$lib/state.svelte";
+  import { checkForUpdate, getAppVersion, type UpdateInfo } from "$lib/updater";
 
   let useRustProxy = $state(appStore.settings.useRustProxy);
   let adblockEnabled = $state(appStore.settings.adblockEnabled);
   let showServerPicker = $state(appStore.settings.showServerPicker);
-  let defaultServerId = $state(appStore.settings.defaultServerId ?? "");
+  let defaultServerId = $state(appStore.settings.defaultServerId ?? "builtin-vidfast");
   let savedNotice = $state(false);
   let savedTimer: ReturnType<typeof setTimeout> | undefined;
+
+  let appVersion = $state("");
+  let checkingUpdate = $state(false);
+  let updateStatus = $state("");
+  let availableUpdate = $state<UpdateInfo | null>(null);
+
+  const enabledProviders = $derived(appStore.settings.providers.filter((p) => p.enabled));
+  const vidfastProvider = $derived(enabledProviders.find((p) => p.id === "builtin-vidfast"));
+  const otherProviders = $derived(enabledProviders.filter((p) => p.id !== "builtin-vidfast"));
+
+  onMount(() => {
+    getAppVersion().then((v) => {
+      appVersion = v;
+    });
+  });
+
+  async function handleCheckUpdate() {
+    if (checkingUpdate) return;
+    checkingUpdate = true;
+    updateStatus = "";
+    availableUpdate = null;
+    try {
+      const info = await checkForUpdate();
+      if (info) {
+        availableUpdate = info;
+        updateStatus = `v${info.version} available`;
+      } else {
+        updateStatus = "Up to date";
+      }
+    } catch {
+      updateStatus = "Could not check for updates";
+    } finally {
+      checkingUpdate = false;
+    }
+  }
 
   function savePreferences() {
     appStore.updateSettings({
@@ -71,8 +108,11 @@
             bind:value={defaultServerId}
             onchange={savePreferences}
           >
+            {#if vidfastProvider}
+              <option value={vidfastProvider.id}>{vidfastProvider.name}</option>
+            {/if}
             <option value="">Auto (Fastest healthy)</option>
-            {#each appStore.settings.providers.filter((p) => p.enabled) as provider (provider.id)}
+            {#each otherProviders as provider (provider.id)}
               <option value={provider.id}>{provider.name}</option>
             {/each}
           </select>
@@ -119,6 +159,38 @@
             onchange={savePreferences}
           />
         </label>
+
+        <div class="setting-row setting-row--static">
+          <div class="setting-copy">
+            <strong>App Version</strong>
+            <p class="hint">
+              {appVersion ? `v${appVersion}` : "Loading..."}
+              {#if updateStatus}
+                · {updateStatus}
+              {/if}
+            </p>
+          </div>
+          <div class="version-actions">
+            {#if availableUpdate}
+              <button
+                type="button"
+                class="btn btn-primary version-btn"
+                onclick={() => availableUpdate?.install()}
+              >
+                {availableUpdate.kind === "desktop" ? "Update & Restart" : "Download"}
+              </button>
+            {:else}
+              <button
+                type="button"
+                class="btn btn-secondary version-btn"
+                onclick={handleCheckUpdate}
+                disabled={checkingUpdate}
+              >
+                {checkingUpdate ? "Checking..." : "Check for updates"}
+              </button>
+            {/if}
+          </div>
+        </div>
       </div>
     </section>
   </div>
@@ -264,6 +336,22 @@
     font-size: 0.88rem;
     font-weight: 500;
     flex-shrink: 0;
+  }
+
+  .setting-row--static {
+    cursor: default;
+  }
+
+  .version-actions {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+  }
+
+  .version-btn {
+    min-height: 38px;
+    padding: 0.4rem 0.85rem;
+    font-size: 0.84rem;
   }
 
   @media (max-width: 720px) {

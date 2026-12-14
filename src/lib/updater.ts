@@ -1,7 +1,7 @@
 export interface UpdateInfo {
   version: string;
   notes?: string;
-  kind: "desktop" | "android";
+  kind: "desktop" | "android" | "release";
   install: () => Promise<void>;
 }
 
@@ -19,56 +19,82 @@ export function compareSemver(a: string, b: string): number {
   return 0;
 }
 
+export async function getAppVersion(): Promise<string> {
+  if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
+    try {
+      const { getVersion } = await import("@tauri-apps/api/app");
+      return await getVersion();
+    } catch {
+      // Fall back to build-time version if Tauri API is unavailable.
+    }
+  }
+  const env = (import.meta as { env?: Record<string, string | undefined> }).env;
+  return env?.VITE_APP_VERSION?.trim() || "0.1.0";
+}
+
+async function checkGithubRelease(current: string, isAndroid: boolean): Promise<UpdateInfo | null> {
+  const res = await fetch(RELEASES_API, {
+    headers: { Accept: "application/vnd.github+json" },
+  });
+  if (!res.ok) return null;
+  const rel = (await res.json()) as {
+    tag_name?: string;
+    body?: string;
+    html_url?: string;
+    assets?: Array<{ name?: string; browser_download_url?: string }>;
+  };
+  const latest = rel.tag_name ?? "";
+  if (!latest || compareSemver(latest, current) <= 0) return null;
+
+  const targetUrl = isAndroid
+    ? rel.assets?.find((a) => a.name?.endsWith(".apk"))?.browser_download_url ?? rel.html_url
+    : rel.html_url;
+  if (!targetUrl) return null;
+
+  return {
+    version: latest.replace(/^v/i, ""),
+    notes: rel.body || undefined,
+    kind: isAndroid ? "android" : "release",
+    install: async () => {
+      if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
+        const { openUrl } = await import("@tauri-apps/plugin-opener");
+        await openUrl(targetUrl);
+      } else {
+        window.open(targetUrl, "_blank", "noopener,noreferrer");
+      }
+    },
+  };
+}
+
 export async function checkForUpdate(): Promise<UpdateInfo | null> {
   if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
     return null;
   }
 
+  const current = await getAppVersion();
   const isAndroid = /android/i.test(navigator.userAgent);
   if (isAndroid) {
-    const { getVersion } = await import("@tauri-apps/api/app");
-    const current = await getVersion();
-    const res = await fetch(RELEASES_API, {
-      headers: { Accept: "application/vnd.github+json" },
-    });
-    if (!res.ok) return null;
-    const rel = (await res.json()) as {
-      tag_name?: string;
-      body?: string;
-      html_url?: string;
-      assets?: Array<{ name?: string; browser_download_url?: string }>;
-    };
-    const latest = rel.tag_name ?? "";
-    if (!latest || compareSemver(latest, current) <= 0) return null;
-
-    const apkUrl =
-      rel.assets?.find((a) => a.name?.endsWith(".apk"))?.browser_download_url ??
-      rel.html_url;
-    if (!apkUrl) return null;
-
-    return {
-      version: latest.replace(/^v/i, ""),
-      notes: rel.body || undefined,
-      kind: "android",
-      install: async () => {
-        const { openUrl } = await import("@tauri-apps/plugin-opener");
-        await openUrl(apkUrl);
-      },
-    };
+    return checkGithubRelease(current, true);
   }
 
-  const { check } = await import("@tauri-apps/plugin-updater");
-  const update = await check();
-  if (!update) return null;
+  try {
+    const { check } = await import("@tauri-apps/plugin-updater");
+    const update = await check();
+    if (update) {
+      return {
+        version: update.version,
+        notes: update.body ?? undefined,
+        kind: "desktop",
+        install: async () => {
+          await update.downloadAndInstall();
+          const { relaunch } = await import("@tauri-apps/plugin-process");
+          await relaunch();
+        },
+      };
+    }
+  } catch {
+    // Fall back to GitHub Releases API if updater manifest is missing or unreachable.
+  }
 
-  return {
-    version: update.version,
-    notes: update.body ?? undefined,
-    kind: "desktop",
-    install: async () => {
-      await update.downloadAndInstall();
-      const { relaunch } = await import("@tauri-apps/plugin-process");
-      await relaunch();
-    },
-  };
+  return checkGithubRelease(current, false);
 }

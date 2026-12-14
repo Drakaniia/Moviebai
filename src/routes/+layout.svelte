@@ -75,12 +75,18 @@
       {#if updateError}
         <span class="update-toast__err">{updateError}</span>
       {:else}
-        <span>{updateInfo.kind === "android" ? "New APK ready" : "Ready to install"}</span>
+        <span>
+          {updateInfo.kind === "android"
+            ? "New APK ready"
+            : updateInfo.kind === "release"
+              ? "New release available"
+              : "Ready to install"}
+        </span>
       {/if}
     </div>
     <div class="update-toast__actions">
       <button type="button" class="update-toast__btn" onclick={handleUpdate} disabled={updating}>
-        {updating ? "Updating..." : updateInfo.kind === "android" ? "Download" : "Update & Restart"}
+        {updating ? "Updating..." : updateInfo.kind === "desktop" ? "Update & Restart" : "Download"}
       </button>
       <button
         type="button"
