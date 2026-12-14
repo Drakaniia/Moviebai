@@ -76,7 +76,7 @@
     const timer = setTimeout(() => {
       // Keep active filters in the URL so Back from /watch restores this search.
       const validYear = /^\d{4}$/.test(currentYear) ? currentYear : undefined;
-      const params = new URLSearchParams(page.url.searchParams);
+      const params = new URLSearchParams(page.url.search);
       if (currentQuery.trim()) params.set("q", currentQuery.trim());
       else params.delete("q");
       if (currentType !== "all") params.set("type", currentType);
@@ -97,7 +97,7 @@
       const qs = params.toString();
       if (qs !== page.url.search.slice(1)) {
         lastUrlSearch = qs ? `?${qs}` : "";
-        goto(`/search${lastUrlSearch}`, { replaceState: true, keepFocus: true, noScroll: true });
+        goto(`/search${lastUrlSearch}`, { replace: true, reset: false });
       }
       searchOrDiscover(key, {
         query: currentQuery,

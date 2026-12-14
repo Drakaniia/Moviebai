@@ -67,7 +67,7 @@
       && !confirm(`Also delete "${entry.title}" from your Downloads folder?\n\nOK deletes the file. Cancel only removes it from this list.`);
     removing[entry.key] = true;
     await run(async () => {
-      if (key === entry.key) await goto("/downloads", { replaceState: true, noScroll: true });
+      if (key === entry.key) await goto("/downloads", { replace: true, reset: false });
       await downloads.remove(entry.key, !keepFile);
     });
     delete removing[entry.key];

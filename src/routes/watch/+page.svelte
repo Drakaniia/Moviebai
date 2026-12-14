@@ -235,8 +235,8 @@
     selectedSeason = season;
     selectedEpisode = episode;
     goto(`/watch?type=tv&id=${mediaId}&s=${season}&e=${episode}`, {
-      replaceState: true,
-      noScroll: true,
+      replace: true,
+      reset: false,
     });
   }
 
