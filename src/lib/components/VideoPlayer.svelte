@@ -2,6 +2,7 @@
   import Hls from "hls.js";
   import { isAdUrl } from "#lib/adblock";
   import DownloadButton from "#lib/components/DownloadButton.svelte";
+  import Menu from "#lib/components/ui/Menu.svelte";
   import type { DownloadItem } from "#lib/downloads.svelte";
   import { landscapeFullscreen } from "#lib/fullscreen";
   import { createMoviebaiHlsLoader } from "#lib/hls-loader";
@@ -388,50 +389,15 @@
       <div class="toolbar">
         <div class="controls-right">
           {#if showServerPicker}
-            <label class="select-wrap">
-              <span>Server</span>
-              <select
-                value={activeSource?.id}
-                onchange={(e) => {
-                  selectedId = e.currentTarget.value;
-                  errorMessage = "";
-                }}
-              >
-                {#each allSources as src (src.id)}
-                  <option value={src.id}>{src.label}</option>
-                {/each}
-              </select>
-            </label>
+            <Menu label="Server" size="sm" selected={activeSource?.id} items={allSources.map((src) => ({ label: src.label, value: src.id }))} onselect={(v) => { selectedId = v; errorMessage = ""; }}>{activeSource?.label ?? "Server"}</Menu>
           {/if}
 
           {#if hlsLevels.length > 1}
-            <label class="select-wrap">
-              <span>Quality</span>
-              <select
-                value={currentLevel}
-                onchange={(e) => setQuality(Number(e.currentTarget.value))}
-              >
-                <option value={-1}>Auto</option>
-                {#each hlsLevels as lvl (lvl.index)}
-                  <option value={lvl.index}>{lvl.label}</option>
-                {/each}
-              </select>
-            </label>
+            <Menu label="Quality" size="sm" selected={String(currentLevel)} items={[{ label: "Auto", value: "-1" }, ...hlsLevels.map((l) => ({ label: l.label, value: String(l.index) }))]} onselect={(v) => setQuality(Number(v))}>{currentLevel === -1 ? "Auto" : (hlsLevels.find((l) => l.index === currentLevel)?.label ?? "Quality")}</Menu>
           {/if}
 
           {#if activeSource && activeSource.kind !== "embed"}
-            <label class="select-wrap">
-              <span>CC</span>
-              <select
-                value={activeSubIndex}
-                onchange={(e) => (activeSubIndex = Number(e.currentTarget.value))}
-              >
-                <option value={-1}>Off</option>
-                {#each allSubtitles as sub, idx (sub.url + idx)}
-                  <option value={idx}>{sub.label}</option>
-                {/each}
-              </select>
-            </label>
+            <Menu label="Subtitles" size="sm" selected={String(activeSubIndex)} items={[{ label: "Off", value: "-1" }, ...allSubtitles.map((sub, idx) => ({ label: sub.label, value: String(idx) }))]} onselect={(v) => (activeSubIndex = Number(v))}>CC: {activeSubIndex < 0 ? "Off" : (allSubtitles[activeSubIndex]?.label ?? "On")}</Menu>
 
             <label class="file-btn">
               + .SRT/.VTT
@@ -632,21 +598,6 @@
     gap: 0.5rem;
   }
 
-  .select-wrap {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    font-size: 0.82rem;
-    color: var(--text-muted);
-  }
-
-  .select-wrap select {
-    padding: 0.38rem 0.6rem;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border);
-    background: var(--bg-card);
-    color: var(--text);
-  }
 
   .file-btn {
     display: inline-flex;
@@ -701,15 +652,6 @@
       gap: 0.45rem;
     }
 
-    .select-wrap {
-      flex: 1 1 130px;
-    }
-
-    .select-wrap select {
-      width: 100%;
-      min-height: 44px;
-      font-size: 0.9rem;
-    }
 
     .file-btn,
     .next-btn {
