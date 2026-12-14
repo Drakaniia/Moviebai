@@ -3,6 +3,7 @@
   import { page } from "$app/state";
   import { onMount } from "svelte";
   import Navbar from "#lib/components/Navbar.svelte";
+  import Toaster from "#lib/components/ui/Toaster.svelte";
   import { checkForUpdate, type UpdateInfo } from "#lib/updater";
 
   let { children } = $props();
@@ -69,7 +70,7 @@
 </button>
 
 {#if updateInfo}
-  <div class="update-toast" role="status" aria-live="polite">
+  <div class="update-toast material" role="status" aria-live="polite">
     <div class="update-toast__text">
       <strong>Update v{updateInfo.version}</strong>
       {#if updateError}
@@ -85,12 +86,12 @@
       {/if}
     </div>
     <div class="update-toast__actions">
-      <button type="button" class="update-toast__btn" onclick={handleUpdate} disabled={updating}>
+      <button type="button" class="btn btn-primary btn-sm" onclick={handleUpdate} disabled={updating}>
         {updating ? "Updating..." : updateInfo.kind === "desktop" ? "Update & Restart" : "Download"}
       </button>
       <button
         type="button"
-        class="update-toast__close"
+        class="btn btn-ghost btn-sm btn-icon"
         aria-label="Dismiss update"
         onclick={() => (updateInfo = null)}
       >
@@ -99,6 +100,8 @@
     </div>
   </div>
 {/if}
+
+<Toaster />
 
 <style>
   .footer-custom--minimal {
@@ -218,28 +221,4 @@
     gap: 6px;
   }
 
-  .update-toast__btn {
-    padding: 6px 12px;
-    border-radius: 8px;
-    border: 0;
-    background: var(--cyan);
-    color: #061018;
-    font-weight: 600;
-    font-size: 0.8rem;
-    cursor: pointer;
-  }
-
-  .update-toast__btn:disabled {
-    opacity: 0.6;
-    cursor: default;
-  }
-
-  .update-toast__close {
-    background: transparent;
-    border: 0;
-    color: var(--text-muted);
-    cursor: pointer;
-    padding: 4px 6px;
-    font-size: 0.85rem;
-  }
 </style>
