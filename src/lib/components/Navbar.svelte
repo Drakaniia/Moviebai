@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tooltip } from "#lib/components/ui/tooltip";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { tick } from "svelte";
@@ -127,28 +128,28 @@
       </button>
 
       {#if !isHomePage}
-        <a href="/" class="of-icon-button" aria-label="Home" title="Home">
+        <a href="/" class="of-icon-button" aria-label="Home" use:tooltip={"Home"}>
           <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />
           </svg>
         </a>
       {/if}
 
-      <a href="/search?type=movie" class="of-icon-button desktop-only" aria-label="Movies" title="Movies">
+      <a href="/search?type=movie" class="of-icon-button desktop-only" aria-label="Movies" use:tooltip={"Movies"}>
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect x="2" y="4" width="20" height="16" rx="2" />
           <path d="M7 4v16M17 4v16M2 9h5M17 9h5M2 15h5M17 15h5" />
         </svg>
       </a>
 
-      <a href="/search?type=tv" class="of-icon-button desktop-only" aria-label="TV Shows" title="TV Shows">
+      <a href="/search?type=tv" class="of-icon-button desktop-only" aria-label="TV Shows" use:tooltip={"TV Shows"}>
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect x="2" y="7" width="20" height="14" rx="2" />
           <path d="m17 2-5 5-5-5" />
         </svg>
       </a>
 
-      <a href="/watchlist" class="of-icon-button desktop-only" aria-label="My List" title="My List">
+      <a href="/watchlist" class="of-icon-button desktop-only" aria-label="My List" use:tooltip={"My List"}>
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
         </svg>
@@ -164,7 +165,7 @@
         class="of-icon-button"
         onclick={closeOverlays}
         aria-label="Profile and Settings"
-        title="Profile & Settings"
+        use:tooltip={"Profile & Settings"}
       >
         <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
@@ -191,7 +192,7 @@
             type="button"
             class="of-window-btn"
             aria-label="Minimize window"
-            title="Minimize"
+            use:tooltip={"Minimize"}
             onclick={() => getCurrentWindow().minimize()}
           >
             <svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.25">
@@ -202,7 +203,7 @@
             type="button"
             class="of-window-btn"
             aria-label={isMaximized ? "Restore window" : "Maximize window"}
-            title={isMaximized ? "Restore" : "Maximize"}
+            use:tooltip={isMaximized ? "Restore" : "Maximize"}
             onclick={() => getCurrentWindow().toggleMaximize()}
           >
             {#if isMaximized}
@@ -220,7 +221,7 @@
             type="button"
             class="of-window-btn of-window-btn--close"
             aria-label="Close window"
-            title="Close"
+            use:tooltip={"Close"}
             onclick={() => getCurrentWindow().close()}
           >
             <svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round">
