@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import DownloadStatus from "#lib/components/DownloadStatus.svelte";
+  import Menu from "#lib/components/ui/Menu.svelte";
+  import Toggle from "#lib/components/ui/Toggle.svelte";
   import { downloads, downloadSize, type DownloadItem, type MediaStream, type Variant } from "#lib/downloads.svelte";
   import type { StreamSource } from "#lib/types";
 
@@ -74,20 +76,21 @@
     {@const current = choice}
     <div class="choice" role="group" aria-label="Download options">
       {#if subtitles.length}
-        <label>
-          <input type="checkbox" bind:checked={withSubtitles} />
-          Save {subtitles.length} subtitle {subtitles.length === 1 ? "file" : "files"}
-        </label>
+        <Toggle bind:checked={withSubtitles} label="Save {subtitles.length} subtitle {subtitles.length === 1 ? 'file' : 'files'}" />
       {/if}
-      {#each current.probe.variants as variant (variant.url + variant.label)}
-        <button type="button" class="btn btn-secondary" onclick={() => save(current.stream, current.probe, variant)}>
-          {current.probe.variants.length > 1 ? `Download ${variant.label}` : "Download"}
-        </button>
-      {/each}
-      <button type="button" class="btn btn-ghost" onclick={() => (choice = null)}>Cancel</button>
+      {#if current.probe.variants.length > 1}
+        <Menu
+          label="Choose download quality"
+          variant="primary"
+          items={current.probe.variants.map((v) => ({ label: v.label, value: v.url + v.label }))}
+          onselect={(value) => save(current.stream, current.probe, current.probe.variants.find((v) => v.url + v.label === value)!)}
+        >Download</Menu>
+      {:else}
+        <button type="button" class="btn btn-primary" onclick={() => save(current.stream, current.probe, current.probe.variants[0])}>Download</button>
+      {/if}      <button type="button" class="btn btn-ghost" onclick={() => (choice = null)}>Cancel</button>
     </div>
   {:else}
-    <button type="button" class="btn btn-secondary" disabled={checking || downloads.loading} onclick={begin}>
+    <button type="button" class="btn btn-primary" disabled={checking || downloads.loading} onclick={begin}>
       {checking ? "Checking…" : "Download"}
     </button>
     {#if entry}<DownloadStatus key={item.key} />{/if}
@@ -104,11 +107,5 @@
     gap: 0.65rem;
     color: var(--text-secondary);
     font-size: 0.875rem;
-  }
-
-  label {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
   }
 </style>

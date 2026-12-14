@@ -4,6 +4,8 @@
   import { onMount } from "svelte";
   import DownloadFolder from "#lib/components/DownloadFolder.svelte";
   import DownloadStatus from "#lib/components/DownloadStatus.svelte";
+  import Sheet from "#lib/components/ui/Sheet.svelte";
+  import { toasts } from "#lib/components/ui/toast.svelte";
   import VideoPlayer from "#lib/components/VideoPlayer.svelte";
   import { downloads, downloadSize, type DownloadEntry } from "#lib/downloads.svelte";
   import { isTauriRuntime } from "#lib/proxy";
@@ -62,18 +64,27 @@
     await revealItemInDir(path);
   }
 
-  async function remove(entry: DownloadEntry) {
+  let pending = $state<DownloadEntry | null>(null);
+  let sheetOpen = $state(false);
+  $effect(() => { if (!sheetOpen) pending = null; });
+
+  function ask(entry: DownloadEntry) {
+    if (entry.status !== "complete") return void remove(entry, true);
+    pending = entry;
+    sheetOpen = true;
+  }
+
+  async function remove(entry: DownloadEntry, deleteFile: boolean) {
+    sheetOpen = false;
     if (removing[entry.key]) return;
-    const keepFile = entry.status === "complete"
-      && !confirm(`Also delete "${entry.title}" from your Downloads folder?\n\nOK deletes the file. Cancel only removes it from this list.`);
     removing[entry.key] = true;
     await run(async () => {
       if (key === entry.key) await goto("/downloads", { replace: true, reset: false });
-      await downloads.remove(entry.key, !keepFile);
+      await downloads.remove(entry.key, deleteFile);
+      toasts.show(deleteFile ? `Deleted ${entry.title}` : `Removed ${entry.title} from list`);
     });
     delete removing[entry.key];
-  }
-</script>
+  }</script>
 
 <div class="container downloads-page">
   <h1>Downloads</h1>
@@ -139,7 +150,7 @@
                 <a class="btn btn-secondary" href={watchHref(entry)}>Open title</a>
               {/if}
               {#if entry.status !== "converting"}
-                <button type="button" class="btn btn-ghost" aria-label={`Remove ${entry.title}`} disabled={removing[entry.key]} onclick={() => remove(entry)}>
+                <button type="button" class="btn btn-danger" aria-label={`Remove ${entry.title}`} disabled={removing[entry.key]} onclick={() => ask(entry)}>
                   {removing[entry.key] ? "Removing…" : "Remove"}
                 </button>
               {/if}
@@ -156,6 +167,16 @@
     {/if}
   {/if}
 </div>
+
+<Sheet bind:open={sheetOpen} title="Remove download?">
+  {#if pending}
+    {@const entry = pending}
+    <p>"{entry.title}" can be deleted from your Downloads folder, or only removed from this list.</p>
+    <button type="button" class="btn btn-danger btn-lg" onclick={() => remove(entry, true)}>Delete file</button>
+    <button type="button" class="btn btn-secondary btn-lg" onclick={() => remove(entry, false)}>Remove from list only</button>
+    <button type="button" class="btn btn-ghost btn-lg" onclick={() => (sheetOpen = false)}>Cancel</button>
+  {/if}
+</Sheet>
 
 <style>
   .downloads-page {
