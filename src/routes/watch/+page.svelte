@@ -12,6 +12,7 @@
   } from "$lib/providers";
   import { appStore } from "$lib/state.svelte";
   import { fetchMediaDetail, fetchSeasonEpisodes, tmdbImage } from "$lib/tmdb";
+  import type { DownloadItem } from "$lib/downloads.svelte";
   import type { Episode, MediaDetail, MediaType, StreamSource } from "$lib/types";
 
   const mediaType = $derived<MediaType>(
@@ -58,6 +59,30 @@
   const currentEpisodeIndex = $derived(
     episodes.findIndex((ep) => ep.episodeNumber === selectedEpisode),
   );
+  const downloadItem = $derived.by((): DownloadItem | undefined => {
+    if (!detail || detail.id !== mediaId) return undefined;
+    if (detail.mediaType === "movie") {
+      const year = detail.releaseDate?.slice(0, 4);
+      return {
+        key: `movie-${detail.id}`,
+        title: detail.title,
+        fileName: year ? `${detail.title} (${year})` : detail.title,
+        mediaType: "movie",
+        tmdbId: detail.id,
+      };
+    }
+    const code = `S${String(selectedSeason).padStart(2, "0")}E${String(selectedEpisode).padStart(2, "0")}`;
+    const name = episodes[currentEpisodeIndex]?.name;
+    return {
+      key: `tv-${detail.id}-s${selectedSeason}e${selectedEpisode}`,
+      title: `${detail.title} ${code}`,
+      fileName: name ? `${detail.title} ${code} - ${name}` : `${detail.title} ${code}`,
+      mediaType: "tv",
+      tmdbId: detail.id,
+      season: selectedSeason,
+      episode: selectedEpisode,
+    };
+  });
   const hasNextEpisode = $derived(
     mediaType === "tv" &&
       currentEpisodeIndex >= 0 &&
@@ -305,7 +330,7 @@
             initialPosition={resumeSeconds}
             loadingSources={loadingStreams}
             {hasNextEpisode}
-            downloadMovie={detail.mediaType === "movie" && detail.id === mediaId ? detail : undefined}
+            {downloadItem}
             onProgress={recordProgress}
             onNextEpisode={playNextEpisode}
           />

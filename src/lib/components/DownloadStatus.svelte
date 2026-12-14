@@ -1,34 +1,61 @@
 <script lang="ts">
-  import { downloads, downloadSize, percentDownloaded } from "$lib/downloads.svelte";
+  import { downloads, downloadPercent, downloadSize } from "$lib/downloads.svelte";
 
-  let { id }: { id: number } = $props();
-  const job = $derived(downloads.active[id]);
-  const progress = $derived(job?.progress);
-  const percent = $derived(progress ? percentDownloaded(progress) : undefined);
+  let { key }: { key: string } = $props();
+
+  const entry = $derived(downloads.entries[key]);
+  const percent = $derived(entry ? downloadPercent(entry) : undefined);
+  let busy = $state(false);
+  let actionError = $state("");
+
+  async function run(action: () => Promise<unknown>) {
+    busy = true;
+    actionError = "";
+    try {
+      await action();
+    } catch (error) {
+      actionError = String(error);
+    } finally {
+      busy = false;
+    }
+  }
 </script>
 
-{#if job}
+{#if entry && entry.status !== "complete"}
   <div class="download-status">
-    <progress max="100" value={percent} aria-label={`Downloading ${job.title}`}></progress>
+    {#if entry.status !== "failed"}
+      <progress max="100" value={entry.status === "converting" ? undefined : percent} aria-label={`Download progress for ${entry.title}`}></progress>
+    {/if}
     <span role="status">
-      {#if job.canceling}
-        Canceling…
-      {:else if percent !== undefined}
-        {percent}%
-      {:else if progress?.received}
-        {downloadSize(progress.received)} downloaded
+      {#if entry.status === "queued"}
+        Waiting to start…
+      {:else if entry.status === "converting"}
+        Saving MP4…
+      {:else if entry.status === "failed"}
+        Failed
       {:else}
-        Starting download…
+        {entry.status === "paused" ? "Paused" : "Downloading"}
+        {percent === undefined ? downloadSize(entry.bytes) : `${percent}% · ${downloadSize(entry.bytes)}`}
       {/if}
     </span>
-    <button type="button" class="btn btn-secondary" disabled={!progress || job.canceling} onclick={() => downloads.cancel(id)}>
-      Cancel
-    </button>
+    {#if entry.status === "downloading" || entry.status === "queued"}
+      <button type="button" class="btn btn-secondary" disabled={busy} onclick={() => run(() => downloads.pause(key))}>Pause</button>
+    {:else if entry.status === "paused" || entry.status === "failed"}
+      <button type="button" class="btn btn-secondary" disabled={busy} onclick={() => run(() => downloads.resume(key))}>
+        {entry.status === "failed" ? "Retry" : "Resume"}
+      </button>
+    {/if}
+    {#if entry.status !== "converting"}
+      <button type="button" class="btn btn-secondary" disabled={busy} onclick={() => run(() => downloads.remove(key, true))}>Cancel</button>
+    {/if}
   </div>
 {/if}
 
-{#if downloads.errors[id]}
-  <p class="status-message" role="status">{downloads.errors[id].message}</p>
+{#if entry?.error}
+  <p class="status-message" role="alert">{entry.error}</p>
+{/if}
+{#if actionError}
+  <p class="status-message" role="alert">{actionError}</p>
 {/if}
 
 <style>

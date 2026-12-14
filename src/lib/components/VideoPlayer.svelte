@@ -1,8 +1,8 @@
 <script lang="ts">
   import Hls from "hls.js";
   import { isAdUrl } from "$lib/adblock";
-  import MovieDownload from "$lib/components/MovieDownload.svelte";
-  import type { DownloadMovie } from "$lib/downloads.svelte";
+  import DownloadButton from "$lib/components/DownloadButton.svelte";
+  import type { DownloadItem } from "$lib/downloads.svelte";
   import { landscapeFullscreen } from "$lib/fullscreen";
   import { createMoviebaiHlsLoader } from "$lib/hls-loader";
   import { parseEmbedProgress } from "$lib/providers";
@@ -20,7 +20,7 @@
     initialPosition = 0,
     loadingSources = false,
     hasNextEpisode = false,
-    downloadMovie,
+    downloadItem,
     offline = false,
     onProgress,
     onNextEpisode,
@@ -30,7 +30,7 @@
     initialPosition?: number;
     loadingSources?: boolean;
     hasNextEpisode?: boolean;
-    downloadMovie?: DownloadMovie;
+    downloadItem?: DownloadItem;
     offline?: boolean;
     onProgress?: (position: number, duration: number) => void;
     onNextEpisode?: () => void;
@@ -56,9 +56,6 @@
   const allSources = $derived(sources);
   const activeSource = $derived(
     allSources.find((s) => s.id === selectedId) ?? allSources[0] ?? null,
-  );
-  const downloadSource = $derived(
-    activeSource?.kind === "mp4" ? activeSource : allSources.find((source) => source.kind === "mp4"),
   );
   const allSubtitles = $derived([
     ...(activeSource?.subtitles ?? []),
@@ -491,8 +488,8 @@
     {/if}
   {/if}
 
-  {#if downloadMovie && isTauriRuntime()}
-    <MovieDownload movie={downloadMovie} source={downloadSource} loading={loadingSources} />
+  {#if downloadItem && isTauriRuntime()}
+    <DownloadButton item={downloadItem} source={activeSource} />
   {/if}
 </div>
 
