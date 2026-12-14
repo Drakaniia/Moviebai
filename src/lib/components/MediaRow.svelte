@@ -1,6 +1,6 @@
 <script lang="ts">
   import MediaCard from "./MediaCard.svelte";
-  import type { MediaItem } from "$lib/types";
+  import type { MediaItem } from "#lib/types";
 
   let {
     title,

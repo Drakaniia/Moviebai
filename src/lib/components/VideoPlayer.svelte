@@ -1,18 +1,18 @@
 <script lang="ts">
   import Hls from "hls.js";
-  import { isAdUrl } from "$lib/adblock";
-  import DownloadButton from "$lib/components/DownloadButton.svelte";
-  import type { DownloadItem } from "$lib/downloads.svelte";
-  import { landscapeFullscreen } from "$lib/fullscreen";
-  import { createMoviebaiHlsLoader } from "$lib/hls-loader";
-  import { parseEmbedProgress } from "$lib/providers";
-  import { isTauriRuntime } from "$lib/proxy";
+  import { isAdUrl } from "#lib/adblock";
+  import DownloadButton from "#lib/components/DownloadButton.svelte";
+  import type { DownloadItem } from "#lib/downloads.svelte";
+  import { landscapeFullscreen } from "#lib/fullscreen";
+  import { createMoviebaiHlsLoader } from "#lib/hls-loader";
+  import { parseEmbedProgress } from "#lib/providers";
+  import { isTauriRuntime } from "#lib/proxy";
   import { goto } from "$app/navigation";
-  import { appStore } from "$lib/state.svelte";
-  import { watchParty } from "$lib/watch-party.svelte";
+  import { appStore } from "#lib/state.svelte";
+  import { watchParty } from "#lib/watch-party.svelte";
   import PartyChat from "./PartyChat.svelte";
-  import { fileToSubtitleTrack, loadSubtitleBlobUrl } from "$lib/subtitles";
-  import type { StreamSource, SubtitleTrack } from "$lib/types";
+  import { fileToSubtitleTrack, loadSubtitleBlobUrl } from "#lib/subtitles";
+  import type { StreamSource, SubtitleTrack } from "#lib/types";
 
   let {
     sources = [],

@@ -2,18 +2,18 @@
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { untrack } from "svelte";
-  import MediaRow from "$lib/components/MediaRow.svelte";
-  import VideoPlayer from "$lib/components/VideoPlayer.svelte";
-  import { landscapeFullscreen } from "$lib/fullscreen";
+  import MediaRow from "#lib/components/MediaRow.svelte";
+  import VideoPlayer from "#lib/components/VideoPlayer.svelte";
+  import { landscapeFullscreen } from "#lib/fullscreen";
   import {
     prioritizeDefaultServer,
     rankStreamsByHealth,
     resolveAllStreams,
-  } from "$lib/providers";
-  import { appStore } from "$lib/state.svelte";
-  import { fetchMediaDetail, fetchSeasonEpisodes, tmdbImage } from "$lib/tmdb";
-  import type { DownloadItem } from "$lib/downloads.svelte";
-  import type { Episode, MediaDetail, MediaType, StreamSource } from "$lib/types";
+  } from "#lib/providers";
+  import { appStore } from "#lib/state.svelte";
+  import { fetchMediaDetail, fetchSeasonEpisodes, tmdbImage } from "#lib/tmdb";
+  import type { DownloadItem } from "#lib/downloads.svelte";
+  import type { Episode, MediaDetail, MediaType, StreamSource } from "#lib/types";
 
   const mediaType = $derived<MediaType>(
     page.url.searchParams.get("type") === "tv" ? "tv" : "movie",

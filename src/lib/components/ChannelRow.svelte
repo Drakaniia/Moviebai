@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tmdbImage, type ChannelItem } from "$lib/tmdb";
+  import { tmdbImage, type ChannelItem } from "#lib/tmdb";
 
   let { channels }: { channels: ChannelItem[] } = $props();
 

@@ -1,3 +1,5 @@
+import packageMetadata from "../../package.json" with { type: "json" };
+
 export interface UpdateInfo {
   version: string;
   notes?: string;
@@ -25,11 +27,10 @@ export async function getAppVersion(): Promise<string> {
       const { getVersion } = await import("@tauri-apps/api/app");
       return await getVersion();
     } catch {
-      // Fall back to build-time version if Tauri API is unavailable.
+      // Fall back to the package version if Tauri IPC is unavailable.
     }
   }
-  const env = (import.meta as { env?: Record<string, string | undefined> }).env;
-  return env?.VITE_APP_VERSION?.trim() || "0.1.0";
+  return packageMetadata.version;
 }
 
 async function checkGithubRelease(current: string, isAndroid: boolean): Promise<UpdateInfo | null> {

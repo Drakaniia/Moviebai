@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { MediaType } from "$lib/types";
+import { downloadPercent as percentOf, nextSpeedSample, type SpeedSample } from "#lib/download-stats";
+import type { MediaType } from "#lib/types";
 
 export type DownloadState = "queued" | "downloading" | "converting" | "paused" | "failed" | "complete";
 
@@ -64,6 +65,8 @@ interface ProgressEvent {
 
 interface AndroidDownloadBridge {
   remuxToMp4?: (key: string, input: string) => void;
+  /** Keeps the app alive with a progress notification while count > 0; percent is -1 when unknown. */
+  downloadsActive?: (count: number, title: string, percent: number) => void;
 }
 
 interface CapturedMedia {
@@ -89,9 +92,7 @@ export function downloadSize(bytes: number): string {
   return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb.toFixed(1)} MB`;
 }
 
-export function downloadPercent({ done, total }: Pick<DownloadEntry, "done" | "total">): number | undefined {
-  return total ? Math.min(100, Math.floor((done / total) * 100)) : undefined;
-}
+export { downloadPercent } from "#lib/download-stats";
 
 class DownloadStore {
   entries = $state<Record<string, DownloadEntry>>({});
@@ -101,7 +102,10 @@ class DownloadStore {
 
   /** Media the player WebView loaded since the current source opened, newest last. */
   captured = $state<CapturedMedia[]>([]);
+  /** Smoothed bytes per second for each running download. */
+  speeds = $state<Record<string, number>>({});
 
+  private samples = new Map<string, SpeedSample>();
   private loadTask?: Promise<void>;
   private converting = new Set<string>();
 
@@ -133,7 +137,12 @@ class DownloadStore {
       await listen<DownloadEntry>("download-updated", ({ payload }) => this.apply(payload));
       await listen<ProgressEvent>("download-progress", ({ payload }) => {
         const entry = this.entries[payload.key];
-        if (entry) Object.assign(entry, payload);
+        if (!entry) return;
+        Object.assign(entry, payload);
+        const sample = nextSpeedSample(this.samples.get(payload.key), payload.bytes, performance.now());
+        this.samples.set(payload.key, sample);
+        if (sample.speed !== undefined) this.speeds[payload.key] = sample.speed;
+        this.notifyAndroid();
       });
       await listen<CapturedMedia>("media-captured", ({ payload }) => this.capture(payload));
       (window as DownloadWindow).__moviebaiCaptured = (media) => this.capture(media);
@@ -157,13 +166,32 @@ class DownloadStore {
   }
 
   private apply(entry: DownloadEntry) {
+    if (this.entries[entry.key]?.status !== entry.status) {
+      // A new phase (resume, pause, finish) starts a fresh speed reading.
+      this.samples.delete(entry.key);
+      delete this.speeds[entry.key];
+    }
     this.entries[entry.key] = entry;
+    this.notifyAndroid();
     // Android has no ffmpeg: the native side remuxes finished .ts files to .mp4.
     const bridge = (window as DownloadWindow).MoviebaiAndroid;
     if (entry.status === "converting" && entry.file?.endsWith(".ts") && bridge?.remuxToMp4 && !this.converting.has(entry.key)) {
       this.converting.add(entry.key);
       bridge.remuxToMp4(entry.key, entry.file);
     }
+  }
+
+  /** Downloads that are queued, running or converting. */
+  get running(): DownloadEntry[] {
+    return this.list.filter((entry) => entry.status === "queued" || entry.status === "downloading" || entry.status === "converting");
+  }
+
+  private notifyAndroid() {
+    const bridge = (window as DownloadWindow).MoviebaiAndroid;
+    if (!bridge?.downloadsActive) return;
+    const running = this.running;
+    const current = running.find((entry) => entry.status === "downloading") ?? running[0];
+    bridge.downloadsActive(running.length, current?.title ?? "", (current && percentOf(current)) ?? -1);
   }
 
   get list(): DownloadEntry[] {

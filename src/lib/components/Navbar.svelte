@@ -3,8 +3,8 @@
   import { page } from "$app/state";
   import { tick } from "svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { isTauriRuntime } from "$lib/proxy";
-  import { appStore } from "$lib/state.svelte";
+  import { isTauriRuntime } from "#lib/proxy";
+  import { appStore } from "#lib/state.svelte";
 
   let quickQuery = $state("");
   let searchScope = $state<"all" | "movie" | "tv">("all");

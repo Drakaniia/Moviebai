@@ -1,10 +1,21 @@
 <script lang="ts">
-  import { downloads, downloadPercent, downloadSize } from "$lib/downloads.svelte";
+  import { downloadEstimate, formatDuration } from "#lib/download-stats";
+  import { downloads, downloadPercent, downloadSize } from "#lib/downloads.svelte";
 
   let { key }: { key: string } = $props();
 
   const entry = $derived(downloads.entries[key]);
   const percent = $derived(entry ? downloadPercent(entry) : undefined);
+  const speed = $derived(entry?.status === "downloading" ? downloads.speeds[key] : undefined);
+  const estimate = $derived(entry ? downloadEstimate(entry, speed) : {});
+  const detail = $derived(
+    [
+      percent === undefined ? undefined : `${percent}%`,
+      entry && (estimate.totalBytes ? `${downloadSize(entry.bytes)} of ~${downloadSize(estimate.totalBytes)}` : downloadSize(entry.bytes)),
+      speed === undefined ? undefined : `${downloadSize(speed)}/s`,
+      estimate.secondsLeft === undefined ? undefined : `${formatDuration(estimate.secondsLeft)} left`,
+    ].filter(Boolean).join(" · "),
+  );
   let busy = $state(false);
   let actionError = $state("");
 
@@ -35,9 +46,12 @@
         Failed
       {:else}
         {entry.status === "paused" ? "Paused" : "Downloading"}
-        {percent === undefined ? downloadSize(entry.bytes) : `${percent}% · ${downloadSize(entry.bytes)}`}
       {/if}
     </span>
+    {#if detail && (entry.status === "downloading" || entry.status === "paused")}
+      <!-- Not a live region: it changes several times a second. The progress bar carries the value. -->
+      <span class="detail">{detail}</span>
+    {/if}
     {#if entry.status === "downloading" || entry.status === "queued"}
       <button type="button" class="btn btn-secondary" disabled={busy} onclick={() => run(() => downloads.pause(key))}>Pause</button>
     {:else if entry.status === "paused" || entry.status === "failed"}
@@ -71,6 +85,12 @@
     min-width: 0;
     max-width: 12rem;
     accent-color: var(--accent);
+  }
+
+  .detail {
+    color: var(--text-secondary);
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
   }
 
   .status-message {

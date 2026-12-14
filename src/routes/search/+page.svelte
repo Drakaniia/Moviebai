@@ -1,10 +1,10 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import MediaCard from "$lib/components/MediaCard.svelte";
-  import { appStore } from "$lib/state.svelte";
-  import { COMMON_GENRES, searchOrDiscover, type PeriodKey, type SortKey } from "$lib/tmdb";
-  import type { MediaItem, MediaType } from "$lib/types";
+  import MediaCard from "#lib/components/MediaCard.svelte";
+  import { appStore } from "#lib/state.svelte";
+  import { COMMON_GENRES, searchOrDiscover, type PeriodKey, type SortKey } from "#lib/tmdb";
+  import type { MediaItem, MediaType } from "#lib/types";
 
   function parseTypeParam(raw: string | null): "all" | MediaType {
     if (raw === "movie" || raw === "tv") return raw;

@@ -1,5 +1,7 @@
 package com.moviebai.app
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.media.MediaCodec
@@ -8,6 +10,7 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
 import android.net.http.SslError
+import android.os.Build
 import android.os.Bundle
 import android.os.Message
 import android.view.View
@@ -28,6 +31,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -94,6 +99,13 @@ class MainActivity : TauriActivity() {
       }
     }
 
+    /** Keeps downloads running in the background with a progress notification while count > 0. */
+    @JavascriptInterface
+    fun downloadsActive(count: Int, title: String, percent: Int) {
+      DownloadService.update(this@MainActivity, count, title, percent)
+      if (count > 0) runOnUiThread { requestNotificationPermission() }
+    }
+
     /** Converts a finished HLS download (.ts) to .mp4 next to it, then reports back to the web app. */
     @JavascriptInterface
     fun remuxToMp4(key: String, input: String) {
@@ -109,6 +121,17 @@ class MainActivity : TauriActivity() {
           webView.evaluateJavascript("window.__moviebaiRemuxed && window.__moviebaiRemuxed($result)", null)
         }
       }.start()
+    }
+  }
+
+  private var askedForNotifications = false
+
+  // Android 13+ hides the download notification until the user allows notifications. Ask once per launch.
+  private fun requestNotificationPermission() {
+    if (askedForNotifications || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    askedForNotifications = true
+    if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+      ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 21)
     }
   }
 

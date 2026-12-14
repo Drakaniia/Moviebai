@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import packageMetadata from "../../package.json" with { type: "json" };
 import {
   detectStreamKind,
   expandEmbedTemplate,
@@ -38,6 +39,7 @@ import {
 import { DEFAULT_PROVIDERS } from "./default-providers.ts";
 import { filterHlsPlaylist, isAdHost, isAdUrl } from "./adblock.ts";
 import { compareSemver, getAppVersion } from "./updater.ts";
+import { downloadEstimate, formatDuration, nextSpeedSample } from "./download-stats.ts";
 
 describe("automatic servers", () => {
   it("loads defaults on a fresh install and preserves saved disabled servers", () => {
@@ -599,7 +601,35 @@ describe("resume helpers", () => {
     }
   });
 
-  it("returns fallback app version outside Tauri", async () => {
-    assert.match(await getAppVersion(), /^\d+\.\d+\.\d+/);
+  it("uses the package version outside Tauri", async () => {
+    assert.equal(await getAppVersion(), packageMetadata.version);
+  });
+});
+
+describe("download stats", () => {
+  it("smooths speed and ignores the first reading and resets", () => {
+    const first = nextSpeedSample(undefined, 1_000_000, 0);
+    assert.equal(first.speed, undefined);
+    const second = nextSpeedSample(first, 3_000_000, 1000);
+    assert.equal(second.speed, 2_000_000);
+    const third = nextSpeedSample(second, 4_000_000, 2000);
+    assert.equal(third.speed, 1_800_000);
+    // A lower byte count (restart) keeps the old speed instead of going negative.
+    assert.equal(nextSpeedSample(third, 10, 3000).speed, 1_800_000);
+  });
+
+  it("estimates size and time left for HLS segments and plain files", () => {
+    assert.deepEqual(downloadEstimate({ done: 25, total: 100, bytes: 50_000_000 }, 1_000_000), {
+      totalBytes: 200_000_000,
+      secondsLeft: 150,
+    });
+    assert.deepEqual(downloadEstimate({ done: 400, total: 1000, bytes: 400 }, 100), { totalBytes: 1000, secondsLeft: 6 });
+    assert.deepEqual(downloadEstimate({ done: 0, total: 0, bytes: 0 }, undefined), { totalBytes: undefined, secondsLeft: undefined });
+  });
+
+  it("formats durations", () => {
+    assert.equal(formatDuration(42), "42s");
+    assert.equal(formatDuration(125), "2m 5s");
+    assert.equal(formatDuration(3720), "1h 2m");
   });
 });

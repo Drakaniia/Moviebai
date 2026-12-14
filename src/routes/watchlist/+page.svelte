@@ -1,7 +1,7 @@
 <script lang="ts">
-  import MediaCard from "$lib/components/MediaCard.svelte";
-  import { appStore } from "$lib/state.svelte";
-  import { formatProgressSubtitle } from "$lib/storage";
+  import MediaCard from "#lib/components/MediaCard.svelte";
+  import { appStore } from "#lib/state.svelte";
+  import { formatProgressSubtitle } from "#lib/storage";
 </script>
 
 <div class="list-page">

@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { appStore } from "$lib/state.svelte";
-  import { genreNames, tmdbImage } from "$lib/tmdb";
-  import type { MediaItem } from "$lib/types";
+  import { appStore } from "#lib/state.svelte";
+  import { genreNames, tmdbImage } from "#lib/tmdb";
+  import type { MediaItem } from "#lib/types";
 
   let {
     item,

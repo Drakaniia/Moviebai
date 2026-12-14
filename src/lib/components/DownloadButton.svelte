@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import DownloadStatus from "$lib/components/DownloadStatus.svelte";
-  import { downloads, downloadSize, type DownloadItem, type MediaStream, type Variant } from "$lib/downloads.svelte";
-  import type { StreamSource } from "$lib/types";
+  import DownloadStatus from "#lib/components/DownloadStatus.svelte";
+  import { downloads, downloadSize, type DownloadItem, type MediaStream, type Variant } from "#lib/downloads.svelte";
+  import type { StreamSource } from "#lib/types";
 
   let { item, source }: { item: DownloadItem; source: StreamSource | null } = $props();
 

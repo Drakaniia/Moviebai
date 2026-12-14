@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { appStore } from "$lib/state.svelte";
-  import { checkForUpdate, getAppVersion, type UpdateInfo } from "$lib/updater";
+  import DownloadSettings from "#lib/components/DownloadSettings.svelte";
+  import { isTauriRuntime } from "#lib/proxy";
+  import { appStore } from "#lib/state.svelte";
+  import { checkForUpdate, getAppVersion, type UpdateInfo } from "#lib/updater";
 
   let useRustProxy = $state(appStore.settings.useRustProxy);
   let adblockEnabled = $state(appStore.settings.adblockEnabled);
@@ -193,6 +195,15 @@
         </div>
       </div>
     </section>
+
+    {#if isTauriRuntime()}
+      <section class="settings-section downloads-section" aria-labelledby="downloads-heading">
+        <div class="section-head">
+          <h2 id="downloads-heading" class="section-label">Downloads</h2>
+        </div>
+        <DownloadSettings />
+      </section>
+    {/if}
   </div>
 </div>
 
@@ -228,6 +239,11 @@
     gap: 2.5rem;
     padding-top: 1.75rem;
     align-items: start;
+  }
+
+  /* Last grid column: the right column on desktop, the only column on mobile. */
+  .downloads-section {
+    grid-column: -2 / -1;
   }
 
   .section-head {

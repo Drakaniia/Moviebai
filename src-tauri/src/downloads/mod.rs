@@ -273,6 +273,37 @@ impl Downloads {
             (entry.done, entry.total, entry.bytes) = (done, total, bytes);
         }
         let _ = app.emit("download-progress", ProgressEvent { key, done, total, bytes });
+        #[cfg(desktop)]
+        crate::tray::refresh(app);
+    }
+
+    /// True while any download is queued, running or converting.
+    pub fn is_busy(&self) -> bool {
+        !self.active.lock().unwrap().is_empty()
+    }
+
+    /// One-line summary for the tray tooltip.
+    pub fn tray_status(&self) -> String {
+        let active: Vec<String> = self.active.lock().unwrap().keys().cloned().collect();
+        if active.is_empty() {
+            return "Moviebai: downloads finished".into();
+        }
+        let index = self.index.lock().unwrap();
+        let current = index
+            .entries
+            .iter()
+            .find(|entry| entry.status == Status::Downloading && active.contains(&entry.request.key));
+        let detail = current
+            .map(|entry| {
+                // Windows cuts tooltips at 127 characters.
+                let title: String = entry.request.title.chars().take(60).collect();
+                match (entry.done * 100).checked_div(entry.total) {
+                    Some(percent) => format!("\n{title}: {percent}%"),
+                    None => format!("\n{title}"),
+                }
+            })
+            .unwrap_or_default();
+        format!("Moviebai: {} downloading{detail}", active.len())
     }
 
     fn folder(&self) -> PathBuf {
@@ -306,6 +337,8 @@ impl Downloads {
                 result = job::run(&app, &key) => result,
             };
             downloads.active.lock().unwrap().remove(&key);
+            #[cfg(desktop)]
+            crate::tray::refresh(&app);
             match result {
                 Ok(()) => {}
                 Err(_) if downloads.entry(&key).is_none() => {
@@ -522,6 +555,53 @@ pub async fn finish_conversion(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tray_status_names_the_running_download() {
+        let entry = |key: &str, status, done, total| Entry {
+            request: DownloadRequest {
+                key: key.into(),
+                file_name: key.into(),
+                title: key.into(),
+                media_type: "movie".into(),
+                tmdb_id: 1,
+                season: None,
+                episode: None,
+                kind: StreamKind::Hls,
+                url: String::new(),
+                audio: None,
+                quality: None,
+                headers: HashMap::new(),
+                subtitles: Vec::new(),
+            },
+            status,
+            done,
+            total,
+            bytes: 0,
+            file: None,
+            subtitle_files: Vec::new(),
+            error: None,
+            added: 0,
+        };
+        let downloads = Downloads {
+            data_dir: PathBuf::new(),
+            default_folder: PathBuf::new(),
+            index: Mutex::new(Index {
+                folder: None,
+                entries: vec![entry("Queued", Status::Queued, 0, 0), entry("Dune", Status::Downloading, 25, 100)],
+            }),
+            active: Mutex::default(),
+            slots: Semaphore::new(MAX_ACTIVE),
+            server: OnceCell::new(),
+        };
+        assert!(!downloads.is_busy());
+        assert_eq!(downloads.tray_status(), "Moviebai: downloads finished");
+        for key in ["Queued", "Dune"] {
+            downloads.active.lock().unwrap().insert(key.into(), CancellationToken::new());
+        }
+        assert!(downloads.is_busy());
+        assert_eq!(downloads.tray_status(), "Moviebai: 2 downloading\nDune: 25%");
+    }
 
     #[test]
     fn classifies_captured_media() {

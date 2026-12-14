@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { watchParty } from "$lib/watch-party.svelte";
-  import { CHAT_MAX } from "$lib/watch-party-msg";
+  import { watchParty } from "#lib/watch-party.svelte";
+  import { CHAT_MAX } from "#lib/watch-party-msg";
 
   let draft = $state("");
   let log: HTMLOListElement | undefined = $state();

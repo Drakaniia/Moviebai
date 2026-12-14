@@ -1,8 +1,8 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { appStore } from "$lib/state.svelte";
-  import { fetchTrailerKey, genreNames, tmdbImage } from "$lib/tmdb";
-  import type { MediaItem } from "$lib/types";
+  import { appStore } from "#lib/state.svelte";
+  import { fetchTrailerKey, genreNames, tmdbImage } from "#lib/tmdb";
+  import type { MediaItem } from "#lib/types";
 
   let {
     items,

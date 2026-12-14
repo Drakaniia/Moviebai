@@ -1,17 +1,17 @@
 <script lang="ts">
-  import ChannelRow from "$lib/components/ChannelRow.svelte";
-  import HeroBanner from "$lib/components/HeroBanner.svelte";
-  import MediaCard from "$lib/components/MediaCard.svelte";
-  import MediaRow from "$lib/components/MediaRow.svelte";
-  import { appStore } from "$lib/state.svelte";
-  import { formatProgressSubtitle } from "$lib/storage";
+  import ChannelRow from "#lib/components/ChannelRow.svelte";
+  import HeroBanner from "#lib/components/HeroBanner.svelte";
+  import MediaCard from "#lib/components/MediaCard.svelte";
+  import MediaRow from "#lib/components/MediaRow.svelte";
+  import { appStore } from "#lib/state.svelte";
+  import { formatProgressSubtitle } from "#lib/storage";
   import {
     EXPLORE_CHANNELS,
     fetchExploreChannels,
     fetchHomeCatalog,
     type ChannelItem,
     type HomeCatalog,
-  } from "$lib/tmdb";
+  } from "#lib/tmdb";
 
   let catalog = $state<HomeCatalog | null>(null);
   let channels = $state<ChannelItem[]>(EXPLORE_CHANNELS);

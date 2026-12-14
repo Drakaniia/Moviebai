@@ -2,11 +2,12 @@
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { onMount } from "svelte";
-  import DownloadStatus from "$lib/components/DownloadStatus.svelte";
-  import VideoPlayer from "$lib/components/VideoPlayer.svelte";
-  import { downloads, downloadSize, type DownloadEntry } from "$lib/downloads.svelte";
-  import { isTauriRuntime } from "$lib/proxy";
-  import type { StreamSource } from "$lib/types";
+  import DownloadFolder from "#lib/components/DownloadFolder.svelte";
+  import DownloadStatus from "#lib/components/DownloadStatus.svelte";
+  import VideoPlayer from "#lib/components/VideoPlayer.svelte";
+  import { downloads, downloadSize, type DownloadEntry } from "#lib/downloads.svelte";
+  import { isTauriRuntime } from "#lib/proxy";
+  import type { StreamSource } from "#lib/types";
 
   const native = isTauriRuntime();
   const key = $derived(page.url.searchParams.get("key"));
@@ -84,20 +85,7 @@
     <p role="alert">{downloads.error}</p>
     <button type="button" class="btn btn-secondary" onclick={() => downloads.load()}>Retry</button>
   {:else}
-    {#if downloads.folder}
-      <section class="folder" aria-label="Download folder">
-        <div class="item-title">
-          <small>Saving to</small>
-          <code>{downloads.folder.path}</code>
-        </div>
-        <div class="item-actions">
-          <button type="button" class="btn btn-secondary" onclick={() => run(() => downloads.chooseFolder())}>Change folder</button>
-          {#if downloads.folder.custom}
-            <button type="button" class="btn btn-ghost" onclick={() => run(() => downloads.resetFolder())}>Use default</button>
-          {/if}
-        </div>
-      </section>
-    {/if}
+    <DownloadFolder />
 
     {#if selected}
       <section class="offline-player" aria-label="Offline player">
@@ -201,8 +189,7 @@
     padding: 0;
   }
 
-  .item-list li,
-  .folder {
+  .item-list li {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -224,10 +211,6 @@
 
   small {
     color: var(--text-secondary);
-  }
-
-  code {
-    font-size: 0.85rem;
   }
 
   .item-actions {

@@ -9,6 +9,8 @@ use tauri::Manager;
 use url::Url;
 
 mod downloads;
+#[cfg(desktop)]
+mod tray;
 
 const MAX_PROXY_BYTES: usize = 50 * 1024 * 1024;
 const MAX_PROBE_BYTES: usize = 128 * 1024;
@@ -1354,6 +1356,16 @@ pub fn run() {
                 let _ = (&window, enabled_res, count_res);
             }
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            #[cfg(desktop)]
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event
+                && tray::hide_if_downloading(window)
+            {
+                api.prevent_close();
+            }
+            #[cfg(not(desktop))]
+            let _ = (window, event);
         })
         .invoke_handler(tauri::generate_handler![
             proxy_fetch_bytes,

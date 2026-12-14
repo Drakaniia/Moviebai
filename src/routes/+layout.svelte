@@ -2,8 +2,8 @@
   import "../app.css";
   import { page } from "$app/state";
   import { onMount } from "svelte";
-  import Navbar from "$lib/components/Navbar.svelte";
-  import { checkForUpdate, type UpdateInfo } from "$lib/updater";
+  import Navbar from "#lib/components/Navbar.svelte";
+  import { checkForUpdate, type UpdateInfo } from "#lib/updater";
 
   let { children } = $props();
   let showScrollTop = $state(false);
