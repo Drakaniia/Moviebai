@@ -1,6 +1,7 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
+  import { tick } from "svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { isTauriRuntime } from "$lib/proxy";
   import { appStore } from "$lib/state.svelte";
@@ -45,11 +46,17 @@
     };
   });
 
-  function openSearch() {
+  async function openSearch() {
     drawerOpen = false;
     searchOpen = !searchOpen;
     if (searchOpen) {
-      queueMicrotask(() => searchInput?.focus());
+      await tick();
+      searchInput?.focus();
+      requestAnimationFrame(() => {
+        if (searchOpen && document.activeElement !== searchInput) {
+          searchInput?.focus();
+        }
+      });
     }
   }
 
@@ -493,7 +500,7 @@
     transition:
       transform 280ms cubic-bezier(0.22, 0.61, 0.36, 1),
       opacity 180ms ease,
-      visibility 280ms linear;
+      visibility 0s linear 280ms;
     will-change: transform, opacity;
   }
 
@@ -502,6 +509,10 @@
     opacity: 1;
     visibility: visible;
     pointer-events: auto;
+    transition:
+      transform 280ms cubic-bezier(0.22, 0.61, 0.36, 1),
+      opacity 180ms ease,
+      visibility 0s linear 0s;
   }
 
   .of-search-panel__form {
