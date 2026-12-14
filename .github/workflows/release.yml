@@ -15,7 +15,23 @@ permissions:
   contents: write
 
 jobs:
+  # The updater compares this version, so a tag that disagrees would ship a mislabeled build.
+  check-version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check tag matches app versions
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          app=$(node -p "require('./package.json').version")
+          crate=$(grep -m1 '^version' src-tauri/Cargo.toml | cut -d'"' -f2)
+          echo "tag=$TAG package.json=$app Cargo.toml=$crate"
+          [ "$TAG" = "v$app" ] && [ "$crate" = "$app" ] || { echo "::error::Bump package.json and src-tauri/Cargo.toml to ${TAG#v} before tagging."; exit 1; }
+
   release-desktop:
+    needs: check-version
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
