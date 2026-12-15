@@ -302,11 +302,18 @@ export function mapTmdbItem(raw: TmdbRawItem, fallbackType?: MediaType): MediaIt
 
 function mapList(results: TmdbRawItem[] | undefined, fallbackType?: MediaType): MediaItem[] {
   if (!Array.isArray(results)) return [];
-  return results
-    .map((r) => mapTmdbItem(r, fallbackType))
-    .filter((item): item is MediaItem => item !== null)
-    // Lists are rendered keyed by type+id; a repeated TMDB entry would crash the page.
-    .filter((item, i, all) => all.findIndex((x) => x.id === item.id && x.mediaType === item.mediaType) === i);
+  return dedupeMedia(
+    results
+      .map((r) => mapTmdbItem(r, fallbackType))
+      .filter((item): item is MediaItem => item !== null),
+  );
+}
+
+// Lists are rendered keyed by type+id; a repeated TMDB entry would crash the page.
+export function dedupeMedia(items: MediaItem[]): MediaItem[] {
+  return items.filter(
+    (item, i, all) => all.findIndex((x) => x.id === item.id && x.mediaType === item.mediaType) === i,
+  );
 }
 
 export interface HomeCatalog {
@@ -607,7 +614,8 @@ export function buildDiscoverParams(
 export async function searchOrDiscover(
   apiKey: string,
   opts: SearchFilterOptions,
-): Promise<{ items: MediaItem[]; isDemo: boolean }> {
+  page = 1,
+): Promise<{ items: MediaItem[]; isDemo: boolean; hasMore: boolean }> {
   const q = opts.query.trim();
   const monthRange = monthDateRange(opts.month, opts.year);
   const matchesDate = (releaseDate: string, since?: string): boolean => {
@@ -631,16 +639,19 @@ export async function searchOrDiscover(
       return true;
     }).map((item) => ({ ...item, quality: "hd" as const }));
     if (opts.sort === "rating") filtered.sort((a, b) => b.voteAverage - a.voteAverage);
-    return { items: filtered, isDemo: true };
+    return { items: filtered, isDemo: true, hasMore: false };
   }
 
   if (q) {
     const endpoint =
       opts.mediaType === "all" ? "/search/multi" : `/search/${opts.mediaType}`;
-    const data = await tmdbGet<{ results: TmdbRawItem[] }>(apiKey, endpoint, {
+    const data = await tmdbGet<{ results: TmdbRawItem[]; total_pages?: number }>(apiKey, endpoint, {
       query: q,
       include_adult: "false",
+      page,
     });
+    // TMDB rejects page > 500 regardless of total_pages.
+    const hasMore = page < Math.min(data.total_pages ?? 0, 500);
     let items = mapList(
       data.results,
       opts.mediaType === "all" ? undefined : opts.mediaType,
@@ -663,14 +674,16 @@ export async function searchOrDiscover(
       );
       items = checked.filter((i): i is MediaItem => i !== null);
     }
-    return { items, isDemo: false };
+    return { items, isDemo: false, hasMore };
   }
 
-  const discoverFor = async (targetType: MediaType): Promise<MediaItem[]> => {
-    const data = await tmdbGet<{ results: TmdbRawItem[] }>(
+  const discoverFor = async (
+    targetType: MediaType,
+  ): Promise<{ items: MediaItem[]; hasMore: boolean }> => {
+    const data = await tmdbGet<{ results: TmdbRawItem[]; total_pages?: number }>(
       apiKey,
       `/discover/${targetType}`,
-      buildDiscoverParams(targetType, opts),
+      { ...buildDiscoverParams(targetType, opts), page },
     );
     const items = mapList(data.results, targetType);
     if (opts.hdOnly) {
@@ -679,21 +692,23 @@ export async function searchOrDiscover(
         if (targetType === "movie") movieQualityCache.set(item.id, "hd");
       }
     }
-    return items;
+    return { items, hasMore: page < Math.min(data.total_pages ?? 0, 500) };
   };
 
   if (opts.mediaType === "all") {
-    const [movies, tv] = await Promise.all([discoverFor("movie"), discoverFor("tv")]);
+    const [movieRes, tvRes] = await Promise.all([discoverFor("movie"), discoverFor("tv")]);
+    const movies = movieRes.items;
+    const tv = tvRes.items;
     const combined: MediaItem[] = [];
     const maxLen = Math.max(movies.length, tv.length);
     for (let i = 0; i < maxLen; i++) {
       if (i < movies.length) combined.push(movies[i]);
       if (i < tv.length) combined.push(tv[i]);
     }
-    return { items: combined, isDemo: false };
+    return { items: combined, isDemo: false, hasMore: movieRes.hasMore || tvRes.hasMore };
   }
 
-  return { items: await discoverFor(opts.mediaType), isDemo: false };
+  return { ...(await discoverFor(opts.mediaType)), isDemo: false };
 }
 
 type TmdbVideo = { key: string; site: string; type: string; official?: boolean };

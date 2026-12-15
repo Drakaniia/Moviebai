@@ -6,7 +6,14 @@
   import Segmented from "#lib/components/ui/Segmented.svelte";
   import Toggle from "#lib/components/ui/Toggle.svelte";
   import { appStore } from "#lib/state.svelte";
-  import { COMMON_GENRES, searchOrDiscover, type PeriodKey, type SortKey } from "#lib/tmdb";
+  import {
+    COMMON_GENRES,
+    dedupeMedia,
+    searchOrDiscover,
+    type PeriodKey,
+    type SearchFilterOptions,
+    type SortKey,
+  } from "#lib/tmdb";
   import type { MediaItem, MediaType } from "#lib/types";
 
   const SORTS = [
@@ -60,6 +67,11 @@
     return Number.isInteger(n) && n > 0 ? n : undefined;
   }
 
+  // Restoring N pages fires N requests (2N for "All"), so cap what the URL can ask for.
+  function parsePageParam(raw: string | null): number {
+    return Math.min(parseIntParam(raw) ?? 1, 20);
+  }
+
   let query = $state(page.url.searchParams.get("q") ?? "");
   let mediaType = $state<"all" | MediaType>(parseTypeParam(page.url.searchParams.get("type")));
   let genreId = $state<number | undefined>(parseIntParam(page.url.searchParams.get("genre")));
@@ -75,8 +87,40 @@
   let results = $state<MediaItem[]>([]);
   let loading = $state(false);
   let error = $state("");
+  let pageCount = $state(1);
+  let hasMore = $state(false);
+  let loadingMore = $state(false);
+  let loadMoreError = $state("");
 
   let lastUrlSearch = page.url.search;
+  // Pages to load on the next full fetch; only a URL (initial or Back) asks for more than 1.
+  let restorePages = parsePageParam(page.url.searchParams.get("page"));
+  let fetchToken = 0;
+  let lastRequest: { key: string; opts: SearchFilterOptions } | undefined;
+
+  async function loadMore() {
+    if (!lastRequest || loadingMore) return;
+    const { key, opts } = lastRequest;
+    const token = fetchToken;
+    const next = pageCount + 1;
+    loadingMore = true;
+    loadMoreError = "";
+    try {
+      const res = await searchOrDiscover(key, opts, next);
+      if (token !== fetchToken) return;
+      results = dedupeMedia([...results, ...res.items]);
+      hasMore = res.hasMore;
+      pageCount = next;
+      const params = new URLSearchParams(page.url.search);
+      params.set("page", String(next));
+      lastUrlSearch = `?${params}`;
+      goto(`/search${lastUrlSearch}`, { replace: true, reset: false });
+    } catch (err) {
+      if (token === fetchToken) loadMoreError = err instanceof Error ? err.message : "Load failed";
+    } finally {
+      loadingMore = false;
+    }
+  }
 
   $effect(() => {
     const currentSearch = page.url.search;
@@ -95,6 +139,7 @@
     sort = parseSortParam(params.get("sort"));
     period = parsePeriodParam(params.get("period"));
     hdOnly = params.get("hd") === "1";
+    restorePages = parsePageParam(params.get("page"));
   });
 
   $effect(() => {
@@ -139,12 +184,16 @@
       else params.delete("period");
       if (currentHdOnly) params.set("hd", "1");
       else params.delete("hd");
+      const pages = restorePages;
+      restorePages = 1;
+      if (pages > 1) params.set("page", String(pages));
+      else params.delete("page");
       const qs = params.toString();
       if (qs !== page.url.search.slice(1)) {
         lastUrlSearch = qs ? `?${qs}` : "";
         goto(`/search${lastUrlSearch}`, { replace: true, reset: false });
       }
-      searchOrDiscover(key, {
+      const opts: SearchFilterOptions = {
         query: currentQuery,
         mediaType: currentType,
         genreId: currentGenre,
@@ -155,10 +204,16 @@
         sort: currentSort,
         period: currentPeriod,
         hdOnly: currentHdOnly,
-      })
-        .then((res) => {
+      };
+      fetchToken++;
+      lastRequest = { key, opts };
+      loadMoreError = "";
+      Promise.all(Array.from({ length: pages }, (_, i) => searchOrDiscover(key, opts, i + 1)))
+        .then((all) => {
           if (cancelled) return;
-          results = res.items;
+          results = dedupeMedia(all.flatMap((res) => res.items));
+          hasMore = all[all.length - 1].hasMore;
+          pageCount = pages;
         })
         .catch((err) => {
           if (cancelled) return;
@@ -294,6 +349,14 @@
         <MediaCard {item} />
       {/each}
     </div>
+    {#if hasMore}
+      <div class="load-more">
+        <button type="button" class="btn btn-secondary" onclick={loadMore} disabled={loading || loadingMore}>
+          {loadingMore ? "Loading..." : "Load more"}
+        </button>
+        {#if loadMoreError}<p class="load-more-error" role="alert">{loadMoreError}</p>{/if}
+      </div>
+    {/if}
   {/if}
 </div>
 
@@ -372,6 +435,19 @@
     font-size: 0.84rem;
     font-weight: 600;
     color: var(--text-muted);
+  }
+
+  .load-more {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.6rem;
+    margin-top: 2rem;
+  }
+
+  .load-more-error {
+    color: var(--text-muted);
+    font-size: 0.85rem;
   }
 
   .status {

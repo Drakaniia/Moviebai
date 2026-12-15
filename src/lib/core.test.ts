@@ -28,6 +28,7 @@ import { srtToVtt } from "./subtitles.ts";
 import {
   EXPLORE_CHANNELS,
   buildDiscoverParams,
+  searchOrDiscover,
   fetchExploreChannels,
   genreNames,
   isBearerToken,
@@ -625,6 +626,32 @@ describe("buildDiscoverParams", () => {
     const tvHdMonth = buildDiscoverParams("tv", { query: "", mediaType: "tv", month: 12, hdOnly: true }, now);
     assert.equal(tvHdMonth["first_air_date.gte"], "2026-12-01");
     assert.equal(tvHdMonth["first_air_date.lte"], "2026-12-11");
+  });
+});
+
+describe("searchOrDiscover paging", () => {
+  it("forwards page and reports hasMore from total_pages", async () => {
+    const realFetch = globalThis.fetch;
+    const pages: string[] = [];
+    globalThis.fetch = (async (url: string) => {
+      const u = new URL(url);
+      pages.push(`${u.pathname}:${u.searchParams.get("page")}`);
+      const total = u.pathname.endsWith("/tv") ? 3 : 2;
+      return new Response(JSON.stringify({ results: [{ id: 1, title: "A" }], total_pages: total }));
+    }) as typeof fetch;
+    try {
+      const opts = { query: "", mediaType: "movie" as const };
+      assert.equal((await searchOrDiscover("key", opts, 1)).hasMore, true);
+      assert.equal((await searchOrDiscover("key", opts, 2)).hasMore, false);
+      const all = await searchOrDiscover("key", { query: "", mediaType: "all" }, 2);
+      assert.equal(all.hasMore, true, "tv still has page 3");
+      const search = await searchOrDiscover("key", { query: "x", mediaType: "movie" }, 2);
+      assert.equal(search.hasMore, false);
+      assert.ok(pages.includes("/3/discover/movie:2") && pages.includes("/3/search/movie:2"));
+      assert.equal((await searchOrDiscover("", opts, 1)).hasMore, false);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   });
 });
 
