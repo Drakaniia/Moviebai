@@ -1,6 +1,6 @@
 {
   "name": "moviebai",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Cross-platform Tauri v2 movie and TV app for desktop and mobile",
   "type": "module",
   "imports": {
