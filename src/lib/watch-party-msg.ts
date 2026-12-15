@@ -42,7 +42,8 @@ export function isMsg(d: unknown): d is Msg {
       return typeof m.emoji === "string" && REACTIONS.includes(m.emoji);
     case "room":
       return isText(m.hostId, 64) && typeof m.locked === "boolean" && Array.isArray(m.members) &&
-        m.members.length <= MEMBERS_MAX && m.members.every(isMember);
+        m.members.length <= MEMBERS_MAX && m.members.every(isMember) &&
+        new Set(m.members.map((member: { id: unknown }) => member.id)).size === m.members.length;
     case "history":
       return Array.isArray(m.lines) && m.lines.length <= HISTORY_MAX && m.lines.every(isLine);
     case "kick":
