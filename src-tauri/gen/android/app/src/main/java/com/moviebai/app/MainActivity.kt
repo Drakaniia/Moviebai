@@ -1,6 +1,8 @@
 package com.moviebai.app
 
 import android.Manifest
+import android.app.UiModeManager
+import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -82,6 +84,11 @@ class MainActivity : TauriActivity() {
   }
 
   private inner class AndroidBridge(private val webView: WebView) {
+    /** Lets the web app switch to its D-pad TV layout on Android TV / Google TV / Fire TV. */
+    @JavascriptInterface
+    fun isTv(): Boolean =
+      (getSystemService(Context.UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
+
     @JavascriptInterface
     fun setImmersive(enabled: Boolean) {
       immersiveRequested = enabled
