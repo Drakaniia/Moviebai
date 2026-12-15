@@ -5,6 +5,7 @@ import type {
   MediaDetail,
   MediaItem,
   MediaType,
+  QualityStatus,
   SeasonSummary,
 } from "./types.ts";
 
@@ -425,14 +426,21 @@ export interface SearchFilterOptions {
   mediaType: "all" | MediaType;
   genreId?: number;
   year?: string;
+  month?: number;
   providerId?: number;
   companyId?: number;
   sort?: SortKey;
   period?: PeriodKey;
+  hdOnly?: boolean;
 }
 
 export type SortKey = "popular" | "views" | "rating";
 export type PeriodKey = "all" | "week" | "month" | "year";
+
+export interface TmdbReleaseDatesCountry {
+  iso_3166_1?: string;
+  release_dates?: Array<{ type?: number; release_date?: string }>;
+}
 
 /** ISO date (YYYY-MM-DD) for the start of a period window, or undefined for all time. */
 export function periodStart(period: PeriodKey | undefined, now = new Date()): string | undefined {
@@ -441,33 +449,157 @@ export function periodStart(period: PeriodKey | undefined, now = new Date()): st
   return new Date(now.getTime() - days * 86_400_000).toISOString().slice(0, 10);
 }
 
+/** Inclusive ISO date range for a 1-based month (defaults to current year when year is omitted). */
+export function monthDateRange(
+  month: number | undefined,
+  year?: string,
+  now = new Date(),
+): { start: string; end: string } | undefined {
+  if (!month || !Number.isInteger(month) || month < 1 || month > 12) return undefined;
+  const y = year && /^\d{4}$/.test(year.trim()) ? Number(year.trim()) : now.getUTCFullYear();
+  const mm = String(month).padStart(2, "0");
+  const lastDay = new Date(Date.UTC(y, month, 0)).getUTCDate();
+  return { start: `${y}-${mm}-01`, end: `${y}-${mm}-${String(lastDay).padStart(2, "0")}` };
+}
+
+/** TV shows air directly on broadcast/streaming: aired = HD, future/unknown = hidden. */
+export function tvQuality(releaseDate: string, now = new Date()): QualityStatus {
+  if (!releaseDate) return null;
+  const today = now.toISOString().slice(0, 10);
+  return releaseDate.slice(0, 10) <= today ? "hd" : null;
+}
+
+/**
+ * Determine movie quality from TMDB /movie/{id}/release_dates.
+ * Types 4 (Digital), 5 (Physical), 6 (TV) on or before today => HD;
+ * Types 1-3 (Premiere/Theatrical) or past releaseDate without digital => CAM;
+ * Future/missing release => null (hidden).
+ */
+export function qualityFromReleaseDates(
+  results: TmdbReleaseDatesCountry[] | undefined,
+  releaseDate: string,
+  now = new Date(),
+): QualityStatus {
+  const today = now.toISOString().slice(0, 10);
+  let hasTheatrical = false;
+  for (const country of results ?? []) {
+    for (const rel of country.release_dates ?? []) {
+      const date = rel.release_date?.slice(0, 10);
+      if (!date || date > today) continue;
+      if (rel.type === 4 || rel.type === 5 || rel.type === 6) return "hd";
+      if (rel.type === 1 || rel.type === 2 || rel.type === 3) hasTheatrical = true;
+    }
+  }
+  if (hasTheatrical) return "cam";
+  if (releaseDate && releaseDate.slice(0, 10) <= today) return "cam";
+  return null;
+}
+
+const movieQualityCache = new Map<number, QualityStatus>();
+const movieQualityInflight = new Map<number, Promise<QualityStatus>>();
+const MAX_QUALITY_CONCURRENCY = 6;
+let activeQualityRequests = 0;
+const qualityQueue: Array<() => void> = [];
+
+function runQualitySlot<T>(task: () => Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const start = () => {
+      activeQualityRequests++;
+      task()
+        .then(resolve, reject)
+        .finally(() => {
+          activeQualityRequests--;
+          qualityQueue.shift()?.();
+        });
+    };
+    if (activeQualityRequests < MAX_QUALITY_CONCURRENCY) start();
+    else qualityQueue.push(start);
+  });
+}
+
+export function getCachedMovieQuality(movieId: number): QualityStatus | undefined {
+  return movieQualityCache.get(movieId);
+}
+
+export async function fetchMovieQuality(
+  apiKey: string,
+  movieId: number,
+  releaseDate: string,
+): Promise<QualityStatus> {
+  const cached = movieQualityCache.get(movieId);
+  if (cached !== undefined) return cached;
+
+  const today = new Date().toISOString().slice(0, 10);
+  if (!apiKey.trim()) {
+    return releaseDate && releaseDate.slice(0, 10) <= today ? "hd" : null;
+  }
+
+  let inflight = movieQualityInflight.get(movieId);
+  if (!inflight) {
+    inflight = runQualitySlot(async () => {
+      try {
+        const data = await tmdbGet<{ results?: TmdbReleaseDatesCountry[] }>(
+          apiKey,
+          `/movie/${movieId}/release_dates`,
+        );
+        const status = qualityFromReleaseDates(data.results, releaseDate);
+        movieQualityCache.set(movieId, status);
+        return status;
+      } catch {
+        // Do not cache transient network errors; fall back without claiming HD.
+        return null;
+      } finally {
+        movieQualityInflight.delete(movieId);
+      }
+    });
+    movieQualityInflight.set(movieId, inflight);
+  }
+  return inflight;
+}
+
 export function buildDiscoverParams(
   targetType: MediaType,
   opts: SearchFilterOptions,
   now = new Date(),
 ): Record<string, string | number | undefined> {
+  const today = now.toISOString().slice(0, 10);
   const sortBy =
     opts.sort === "rating"
       ? "vote_average.desc"
       : opts.sort === "views"
         ? "vote_count.desc"
         : "popularity.desc";
-  const since = opts.year ? undefined : periodStart(opts.period, now);
+  const monthRange = monthDateRange(opts.month, opts.year, now);
+  const since = monthRange || opts.year ? undefined : periodStart(opts.period, now);
   const params: Record<string, string | number | undefined> = {
     sort_by: sortBy,
     // Without a vote floor, rating sort is topped by titles with a single 10/10 vote.
-    "vote_count.gte": opts.sort !== "rating" ? undefined : since ? 20 : 200,
+    "vote_count.gte": opts.sort !== "rating" ? undefined : since || monthRange ? 20 : 200,
     with_genres: opts.genreId,
     with_watch_providers: opts.providerId,
     watch_region: opts.providerId ? "US" : undefined,
     with_companies: opts.companyId,
   };
-  if (opts.year) {
+  const dateField = targetType === "movie" ? "primary_release_date" : "first_air_date";
+  if (monthRange) {
+    params[`${dateField}.gte`] = monthRange.start;
+    params[`${dateField}.lte`] =
+      opts.hdOnly && targetType === "tv" && monthRange.end > today ? today : monthRange.end;
+  } else if (opts.year) {
     params[targetType === "movie" ? "primary_release_year" : "first_air_date_year"] = opts.year;
+    if (opts.hdOnly && targetType === "tv") {
+      params["first_air_date.lte"] = today;
+    }
   } else if (since) {
-    params[targetType === "movie" ? "primary_release_date.gte" : "first_air_date.gte"] = since;
-    params[targetType === "movie" ? "primary_release_date.lte" : "first_air_date.lte"] =
-      now.toISOString().slice(0, 10);
+    params[`${dateField}.gte`] = since;
+    params[`${dateField}.lte`] = today;
+  } else if (opts.hdOnly && targetType === "tv") {
+    params["first_air_date.lte"] = today;
+  }
+
+  if (opts.hdOnly && targetType === "movie") {
+    params.with_release_type = "4|5|6";
+    params["release_date.lte"] = today;
   }
   return params;
 }
@@ -477,19 +609,27 @@ export async function searchOrDiscover(
   opts: SearchFilterOptions,
 ): Promise<{ items: MediaItem[]; isDemo: boolean }> {
   const q = opts.query.trim();
+  const monthRange = monthDateRange(opts.month, opts.year);
+  const matchesDate = (releaseDate: string, since?: string): boolean => {
+    if (monthRange) {
+      return !!releaseDate && releaseDate >= monthRange.start && releaseDate <= monthRange.end;
+    }
+    if (opts.year) return releaseDate.startsWith(opts.year);
+    if (since && releaseDate && releaseDate < since) return false;
+    return true;
+  };
 
   if (!apiKey.trim()) {
-    const since = opts.year ? undefined : periodStart(opts.period);
+    const since = monthRange || opts.year ? undefined : periodStart(opts.period);
     const filtered = DEMO_DETAILS.filter((item) => {
       if (opts.mediaType !== "all" && item.mediaType !== opts.mediaType) return false;
       if (opts.genreId && !item.genreIds.includes(opts.genreId)) return false;
-      if (opts.year && !item.releaseDate.startsWith(opts.year)) return false;
-      if (since && item.releaseDate && item.releaseDate < since) return false;
+      if (!matchesDate(item.releaseDate, since)) return false;
       if (q && !`${item.title} ${item.overview}`.toLowerCase().includes(q.toLowerCase())) {
         return false;
       }
       return true;
-    });
+    }).map((item) => ({ ...item, quality: "hd" as const }));
     if (opts.sort === "rating") filtered.sort((a, b) => b.voteAverage - a.voteAverage);
     return { items: filtered, isDemo: true };
   }
@@ -508,8 +648,20 @@ export async function searchOrDiscover(
     if (opts.genreId) {
       items = items.filter((i) => i.genreIds.includes(opts.genreId!));
     }
-    if (opts.year) {
-      items = items.filter((i) => i.releaseDate.startsWith(opts.year!));
+    if (monthRange || opts.year) {
+      items = items.filter((i) => matchesDate(i.releaseDate));
+    }
+    if (opts.hdOnly) {
+      const checked = await Promise.all(
+        items.map(async (item): Promise<MediaItem | null> => {
+          const quality =
+            item.mediaType === "tv"
+              ? tvQuality(item.releaseDate)
+              : await fetchMovieQuality(apiKey, item.id, item.releaseDate);
+          return quality === "hd" ? { ...item, quality } : null;
+        }),
+      );
+      items = checked.filter((i): i is MediaItem => i !== null);
     }
     return { items, isDemo: false };
   }
@@ -520,7 +672,14 @@ export async function searchOrDiscover(
       `/discover/${targetType}`,
       buildDiscoverParams(targetType, opts),
     );
-    return mapList(data.results, targetType);
+    const items = mapList(data.results, targetType);
+    if (opts.hdOnly) {
+      for (const item of items) {
+        item.quality = "hd";
+        if (targetType === "movie") movieQualityCache.set(item.id, "hd");
+      }
+    }
+    return items;
   };
 
   if (opts.mediaType === "all") {

@@ -4,6 +4,7 @@
   import MediaCard from "#lib/components/MediaCard.svelte";
   import Menu from "#lib/components/ui/Menu.svelte";
   import Segmented from "#lib/components/ui/Segmented.svelte";
+  import Toggle from "#lib/components/ui/Toggle.svelte";
   import { appStore } from "#lib/state.svelte";
   import { COMMON_GENRES, searchOrDiscover, type PeriodKey, type SortKey } from "#lib/tmdb";
   import type { MediaItem, MediaType } from "#lib/types";
@@ -19,6 +20,26 @@
     { label: "This Month", value: "month" },
     { label: "This Year", value: "year" },
   ];
+  const MONTHS = [
+    { label: "All Months", value: "" },
+    { label: "January", value: "1" },
+    { label: "February", value: "2" },
+    { label: "March", value: "3" },
+    { label: "April", value: "4" },
+    { label: "May", value: "5" },
+    { label: "June", value: "6" },
+    { label: "July", value: "7" },
+    { label: "August", value: "8" },
+    { label: "September", value: "9" },
+    { label: "October", value: "10" },
+    { label: "November", value: "11" },
+    { label: "December", value: "12" },
+  ];
+
+  function parseMonthParam(raw: string | null): number | undefined {
+    const n = parseIntParam(raw);
+    return n && n >= 1 && n <= 12 ? n : undefined;
+  }
 
   function parseTypeParam(raw: string | null): "all" | MediaType {
     if (raw === "movie" || raw === "tv") return raw;
@@ -43,11 +64,13 @@
   let mediaType = $state<"all" | MediaType>(parseTypeParam(page.url.searchParams.get("type")));
   let genreId = $state<number | undefined>(parseIntParam(page.url.searchParams.get("genre")));
   let year = $state(page.url.searchParams.get("year") ?? "");
+  let month = $state<number | undefined>(parseMonthParam(page.url.searchParams.get("month")));
   let providerId = $state<number | undefined>(parseIntParam(page.url.searchParams.get("provider")));
   let companyId = $state<number | undefined>(parseIntParam(page.url.searchParams.get("company")));
   let channelName = $state(page.url.searchParams.get("channel") ?? "");
   let sort = $state<SortKey>(parseSortParam(page.url.searchParams.get("sort")));
   let period = $state<PeriodKey>(parsePeriodParam(page.url.searchParams.get("period")));
+  let hdOnly = $state(page.url.searchParams.get("hd") === "1");
 
   let results = $state<MediaItem[]>([]);
   let loading = $state(false);
@@ -65,11 +88,13 @@
     mediaType = parseTypeParam(params.get("type"));
     genreId = parseIntParam(params.get("genre"));
     year = params.get("year") ?? "";
+    month = parseMonthParam(params.get("month"));
     providerId = parseIntParam(params.get("provider"));
     companyId = parseIntParam(params.get("company"));
     channelName = params.get("channel") ?? "";
     sort = parseSortParam(params.get("sort"));
     period = parsePeriodParam(params.get("period"));
+    hdOnly = params.get("hd") === "1";
   });
 
   $effect(() => {
@@ -78,10 +103,12 @@
     const currentType = mediaType;
     const currentGenre = genreId;
     const currentYear = year.trim();
+    const currentMonth = month;
     const currentProvider = providerId;
     const currentCompany = companyId;
     const currentSort = sort;
     const currentPeriod = period;
+    const currentHdOnly = hdOnly;
 
     let cancelled = false;
     loading = true;
@@ -99,6 +126,8 @@
       else params.delete("genre");
       if (validYear) params.set("year", validYear);
       else params.delete("year");
+      if (currentMonth) params.set("month", String(currentMonth));
+      else params.delete("month");
       if (currentProvider) params.set("provider", String(currentProvider));
       else params.delete("provider");
       if (currentCompany) params.set("company", String(currentCompany));
@@ -108,6 +137,8 @@
       else params.delete("sort");
       if (currentPeriod !== "all") params.set("period", currentPeriod);
       else params.delete("period");
+      if (currentHdOnly) params.set("hd", "1");
+      else params.delete("hd");
       const qs = params.toString();
       if (qs !== page.url.search.slice(1)) {
         lastUrlSearch = qs ? `?${qs}` : "";
@@ -118,10 +149,12 @@
         mediaType: currentType,
         genreId: currentGenre,
         year: validYear,
+        month: currentMonth,
         providerId: currentProvider,
         companyId: currentCompany,
         sort: currentSort,
         period: currentPeriod,
+        hdOnly: currentHdOnly,
       })
         .then((res) => {
           if (cancelled) return;
@@ -192,9 +225,23 @@
         items={PERIODS}
         onselect={(v) => {
           period = parsePeriodParam(v);
-          if (period !== "all") year = "";
+          if (period !== "all") {
+            year = "";
+            month = undefined;
+          }
         }}
       >{PERIODS.find((o) => o.value === period)?.label}</Menu>
+
+      <Menu
+        label="Release month"
+        selected={String(month ?? "")}
+        items={MONTHS}
+        onselect={(v) => {
+          month = parseMonthParam(v || null);
+          if (month) period = "all";
+        }}
+      >{MONTHS.find((m) => m.value === String(month ?? ""))?.label ?? "All Months"}</Menu>
+
       <input
         type="text"
         class="year-input"
@@ -208,6 +255,10 @@
         }}
         aria-label="Release year"
       />
+
+      <div class="hd-filter">
+        <Toggle label="HD Only" bind:checked={hdOnly} />
+      </div>
 
       {#if providerId || companyId}
         <button
@@ -315,6 +366,12 @@
 
   .year-input {
     width: 92px;
+  }
+
+  .hd-filter {
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--text-muted);
   }
 
   .status {

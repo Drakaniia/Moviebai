@@ -129,6 +129,11 @@ textarea:disabled {
   background: rgba(20, 160, 83, 0.055);
 }
 
+.of-quality-badge--cam {
+  color: #f59e0b;
+  background: rgba(245, 158, 11, 0.08);
+}
+
 /* Buttons - Apple-style: instant press, tinted/plain/filled hierarchy, 44px touch targets */
 .btn {
   --btn-h: 40px;

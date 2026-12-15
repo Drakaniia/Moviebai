@@ -1,4 +1,5 @@
 <script lang="ts">
+  import QualityBadge from "#lib/components/QualityBadge.svelte";
   import { appStore } from "#lib/state.svelte";
   import { genreNames, tmdbImage } from "#lib/tmdb";
   import type { MediaItem } from "#lib/types";
@@ -86,7 +87,7 @@
         <span class="of-media-card__genres">
           {genres.length > 0 ? genres.join(", ") : item.mediaType === "tv" ? "Series" : "Cinema"}
         </span>
-        <span class="of-quality-badge of-quality-badge--hd of-media-card__quality">HD</span>
+        <QualityBadge {item} class="of-media-card__quality" />
       </div>
     </div>
 

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import QualityBadge from "#lib/components/QualityBadge.svelte";
   import { appStore } from "#lib/state.svelte";
   import { fetchTrailerKey, genreNames, tmdbImage } from "#lib/tmdb";
   import type { MediaItem } from "#lib/types";
@@ -366,7 +367,7 @@
                 </svg>
               </button>
 
-              <span class="of-quality-badge of-quality-badge--hd of-home-hero__quality">HD</span>
+              <QualityBadge {item} class="of-home-hero__quality" />
             </div>
           </div>
         </article>

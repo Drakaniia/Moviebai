@@ -33,9 +33,12 @@ import {
   isBearerToken,
   mapCast,
   mapTmdbItem,
+  monthDateRange,
   pickTrailerKey,
+  qualityFromReleaseDates,
   tmdbImage,
   periodStart,
+  tvQuality,
 } from "./tmdb.ts";
 import { DEFAULT_PROVIDERS } from "./default-providers.ts";
 import { filterHlsPlaylist, isAdHost, isAdUrl } from "./adblock.ts";
@@ -611,6 +614,59 @@ describe("buildDiscoverParams", () => {
     assert.equal(ratedYear["vote_count.gte"], 200);
     assert.equal(ratedYear.first_air_date_year, "2022");
     assert.equal(ratedYear["first_air_date.gte"], undefined);
+
+    const byMonth = buildDiscoverParams("movie", { query: "", mediaType: "movie", month: 2, year: "2024", hdOnly: true }, now);
+    assert.equal(byMonth["primary_release_date.gte"], "2024-02-01");
+    assert.equal(byMonth["primary_release_date.lte"], "2024-02-29");
+    assert.equal(byMonth.primary_release_year, undefined);
+    assert.equal(byMonth.with_release_type, "4|5|6");
+    assert.equal(byMonth["release_date.lte"], "2026-12-11");
+
+    const tvHdMonth = buildDiscoverParams("tv", { query: "", mediaType: "tv", month: 12, hdOnly: true }, now);
+    assert.equal(tvHdMonth["first_air_date.gte"], "2026-12-01");
+    assert.equal(tvHdMonth["first_air_date.lte"], "2026-12-11");
+  });
+});
+
+describe("monthDateRange & quality status", () => {
+  it("computes month date ranges with leap years and current-year fallback", () => {
+    const now = new Date("2026-12-11T12:00:00Z");
+    assert.deepEqual(monthDateRange(2, "2024", now), { start: "2024-02-01", end: "2024-02-29" });
+    assert.deepEqual(monthDateRange(2, "2025", now), { start: "2025-02-01", end: "2025-02-28" });
+    assert.deepEqual(monthDateRange(7, undefined, now), { start: "2026-07-01", end: "2026-07-31" });
+    assert.equal(monthDateRange(0, "2026", now), undefined);
+    assert.equal(monthDateRange(13, "2026", now), undefined);
+  });
+
+  it("classifies HD, CAM, and unreleased titles from TMDB release dates", () => {
+    const now = new Date("2026-12-11T12:00:00Z");
+    assert.equal(
+      qualityFromReleaseDates(
+        [{ iso_3166_1: "US", release_dates: [{ type: 3, release_date: "2026-10-01T00:00:00Z" }, { type: 4, release_date: "2026-11-15T00:00:00Z" }] }],
+        "2026-10-01",
+        now,
+      ),
+      "hd",
+    );
+    assert.equal(
+      qualityFromReleaseDates(
+        [{ iso_3166_1: "US", release_dates: [{ type: 3, release_date: "2026-12-01T00:00:00Z" }, { type: 4, release_date: "2027-01-15T00:00:00Z" }] }],
+        "2026-12-01",
+        now,
+      ),
+      "cam",
+    );
+    assert.equal(
+      qualityFromReleaseDates(
+        [{ iso_3166_1: "US", release_dates: [{ type: 3, release_date: "2027-03-01T00:00:00Z" }] }],
+        "2027-03-01",
+        now,
+      ),
+      null,
+    );
+    assert.equal(tvQuality("2026-12-01", now), "hd");
+    assert.equal(tvQuality("2026-12-20", now), null);
+    assert.equal(tvQuality("", now), null);
   });
 });
 

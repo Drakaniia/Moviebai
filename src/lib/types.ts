@@ -1,5 +1,7 @@
 export type MediaType = "movie" | "tv";
 
+export type QualityStatus = "hd" | "cam" | null;
+
 export type StreamKind = "hls" | "mp4" | "embed";
 
 export type ProviderType =
@@ -23,6 +25,7 @@ export interface MediaItem {
   releaseDate: string;
   voteAverage: number;
   genreIds: number[];
+  quality?: QualityStatus;
   isDemo?: boolean;
 }
 
