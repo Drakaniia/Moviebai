@@ -303,7 +303,9 @@ function mapList(results: TmdbRawItem[] | undefined, fallbackType?: MediaType): 
   if (!Array.isArray(results)) return [];
   return results
     .map((r) => mapTmdbItem(r, fallbackType))
-    .filter((item): item is MediaItem => item !== null);
+    .filter((item): item is MediaItem => item !== null)
+    // Lists are rendered keyed by type+id; a repeated TMDB entry would crash the page.
+    .filter((item, i, all) => all.findIndex((x) => x.id === item.id && x.mediaType === item.mediaType) === i);
 }
 
 export interface HomeCatalog {
@@ -587,6 +589,22 @@ interface TmdbDetailPayload extends TmdbRawItem {
   recommendations?: { results?: TmdbRawItem[] };
 }
 
+type TmdbCastMember = NonNullable<NonNullable<TmdbDetailPayload["credits"]>["cast"]>[number];
+
+/** Top-billed cast, one entry per person: TMDB lists an actor once per role, and the UI keys cast by id. */
+export function mapCast(raw: TmdbCastMember[]): CastMember[] {
+  const byId = new Map<number, CastMember>();
+  for (const c of raw) {
+    const known = byId.get(c.id);
+    if (known) {
+      if (c.character) known.character = known.character ? `${known.character} / ${c.character}` : c.character;
+    } else if (byId.size < 14) {
+      byId.set(c.id, { id: c.id, name: c.name, character: c.character || "", profilePath: c.profile_path ?? null });
+    }
+  }
+  return [...byId.values()];
+}
+
 export async function fetchMediaDetail(
   apiKey: string,
   mediaType: MediaType,
@@ -606,12 +624,7 @@ export async function fetchMediaDetail(
 
   const trailerKey = pickTrailerKey(raw.videos?.results);
 
-  const cast: CastMember[] = (raw.credits?.cast ?? []).slice(0, 14).map((c) => ({
-    id: c.id,
-    name: c.name,
-    character: c.character || "",
-    profilePath: c.profile_path ?? null,
-  }));
+  const cast = mapCast(raw.credits?.cast ?? []);
 
   const seasons: SeasonSummary[] = (raw.seasons ?? [])
     .filter((s) => s.season_number > 0)
