@@ -2,12 +2,9 @@
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import MediaCard from "#lib/components/MediaCard.svelte";
-  import Menu from "#lib/components/ui/Menu.svelte";
-  import Segmented from "#lib/components/ui/Segmented.svelte";
-  import Toggle from "#lib/components/ui/Toggle.svelte";
+  import SearchFilters from "#lib/components/SearchFilters.svelte";
   import { appStore } from "#lib/state.svelte";
   import {
-    COMMON_GENRES,
     dedupeMedia,
     searchOrDiscover,
     type PeriodKey,
@@ -16,32 +13,11 @@
   } from "#lib/tmdb";
   import type { MediaItem, MediaType } from "#lib/types";
 
-  const SORTS = [
-    { label: "Most Popular", value: "popular" },
-    { label: "Most Viewed", value: "views" },
-    { label: "Top Rated", value: "rating" },
-  ];
-  const PERIODS = [
-    { label: "All Time", value: "all" },
-    { label: "This Week", value: "week" },
-    { label: "This Month", value: "month" },
-    { label: "This Year", value: "year" },
-  ];
-  const MONTHS = [
-    { label: "All Months", value: "" },
-    { label: "January", value: "1" },
-    { label: "February", value: "2" },
-    { label: "March", value: "3" },
-    { label: "April", value: "4" },
-    { label: "May", value: "5" },
-    { label: "June", value: "6" },
-    { label: "July", value: "7" },
-    { label: "August", value: "8" },
-    { label: "September", value: "9" },
-    { label: "October", value: "10" },
-    { label: "November", value: "11" },
-    { label: "December", value: "12" },
-  ];
+  function parseIntParam(raw: string | null): number | undefined {
+    if (!raw) return undefined;
+    const n = Number(raw);
+    return Number.isInteger(n) && n > 0 ? n : undefined;
+  }
 
   function parseMonthParam(raw: string | null): number | undefined {
     const n = parseIntParam(raw);
@@ -49,8 +25,7 @@
   }
 
   function parseTypeParam(raw: string | null): "all" | MediaType {
-    if (raw === "movie" || raw === "tv") return raw;
-    return "all";
+    return raw === "movie" || raw === "tv" ? raw : "all";
   }
 
   function parseSortParam(raw: string | null): SortKey {
@@ -59,12 +34,6 @@
 
   function parsePeriodParam(raw: string | null): PeriodKey {
     return raw === "week" || raw === "month" || raw === "year" ? raw : "all";
-  }
-
-  function parseIntParam(raw: string | null): number | undefined {
-    if (!raw) return undefined;
-    const n = Number(raw);
-    return Number.isInteger(n) && n > 0 ? n : undefined;
   }
 
   // Restoring N pages fires N requests (2N for "All"), so cap what the URL can ask for.
@@ -232,104 +201,23 @@
 </script>
 
 <div class="explore-page">
-  <header class="filters-bar">
-    <div class="search-line">
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-        <circle cx="11" cy="11" r="7" />
-        <path d="m20 20-3.8-3.8" />
-      </svg>
-      <input
-        type="search"
-        class="search-input"
-        bind:value={query}
-        placeholder="What are you looking for?"
-        aria-label="Search titles"
-      />
-    </div>
-
-    <div class="filter-row">
-      <Segmented
-        label="Media type"
-        bind:value={mediaType}
-        options={[
-          { label: "All", value: "all" },
-          { label: "Movies", value: "movie" },
-          { label: "TV Shows", value: "tv" },
-        ]}
-      />
-
-      <Menu
-        label="Filter by genre"
-        selected={String(genreId ?? "")}
-        items={[{ label: "All Genres", value: "" }, ...COMMON_GENRES.map((g) => ({ label: g.name, value: String(g.id) }))]}
-        onselect={(v) => (genreId = v ? Number(v) : undefined)}
-      >{COMMON_GENRES.find((g) => g.id === genreId)?.name ?? "All Genres"}</Menu>
-
-      <Menu
-        label="Sort by"
-        selected={sort}
-        disabled={!!query.trim()}
-        items={SORTS}
-        onselect={(v) => (sort = parseSortParam(v))}
-      >{SORTS.find((s) => s.value === sort)?.label}</Menu>
-
-      <Menu
-        label="Release period"
-        selected={period}
-        disabled={!!query.trim()}
-        items={PERIODS}
-        onselect={(v) => {
-          period = parsePeriodParam(v);
-          if (period !== "all") {
-            year = "";
-            month = undefined;
-          }
-        }}
-      >{PERIODS.find((o) => o.value === period)?.label}</Menu>
-
-      <Menu
-        label="Release month"
-        selected={String(month ?? "")}
-        items={MONTHS}
-        onselect={(v) => {
-          month = parseMonthParam(v || null);
-          if (month) period = "all";
-        }}
-      >{MONTHS.find((m) => m.value === String(month ?? ""))?.label ?? "All Months"}</Menu>
-
-      <input
-        type="text"
-        class="year-input"
-        inputmode="numeric"
-        maxlength="4"
-        placeholder="Year"
-        value={year}
-        oninput={(e) => {
-          year = e.currentTarget.value;
-          if (/^\d{4}$/.test(year.trim())) period = "all";
-        }}
-        aria-label="Release year"
-      />
-
-      <div class="hd-filter">
-        <Toggle label="HD Only" bind:checked={hdOnly} />
-      </div>
-
-      {#if providerId || companyId}
-        <button
-          type="button"
-          class="channel-chip"
-          onclick={() => {
-            providerId = undefined;
-            companyId = undefined;
-            channelName = "";
-          }}
-        >
-          {channelName || "Channel"} ×
-        </button>
-      {/if}
-    </div>
-  </header>
+  <SearchFilters
+    bind:query
+    bind:mediaType
+    bind:genreId
+    bind:year
+    bind:month
+    bind:sort
+    bind:period
+    bind:hdOnly
+    hasChannel={Boolean(providerId || companyId)}
+    {channelName}
+    onClearChannel={() => {
+      providerId = undefined;
+      companyId = undefined;
+      channelName = "";
+    }}
+  />
 
   {#if error}
     <div class="empty-state">
@@ -361,81 +249,7 @@
 </div>
 
 <style>
-  .explore-page {
-    padding: 1.4rem var(--rail-pad) 2rem;
-  }
-
-  .filters-bar {
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-    margin-bottom: 1.75rem;
-  }
-
-  .search-line {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    border-bottom: 1px solid var(--border-strong);
-    padding-bottom: 0.7rem;
-    color: var(--text-muted);
-    transition: border-color 160ms ease, box-shadow 160ms ease;
-  }
-
-  .search-line:focus-within {
-    border-bottom-color: var(--cyan);
-    box-shadow: 0 2px 0 0 var(--cyan);
-  }
-
-  .search-input {
-    width: 100%;
-    border: 0;
-    outline: none;
-    background: transparent;
-    color: var(--text);
-    font-size: 1.15rem;
-  }
-
-  .search-input::placeholder {
-    color: var(--text-muted);
-  }
-
-  .filter-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.75rem 1.25rem;
-    align-items: center;
-  }
-
-  .channel-chip {
-    border: 1px solid rgba(0, 207, 255, 0.45);
-    background: rgba(91, 124, 255, 0.16);
-    color: var(--text);
-    border-radius: 999px;
-    padding: 4px 12px;
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  .year-input {
-    height: 36px;
-    padding: 0 0.75rem;
-    border-radius: 4px;
-    border: 1px solid var(--border);
-    background: var(--bg-panel);
-    font-size: 0.84rem;
-  }
-
-  .year-input {
-    width: 92px;
-  }
-
-  .hd-filter {
-    font-size: 0.84rem;
-    font-weight: 600;
-    color: var(--text-muted);
-  }
+  .explore-page { padding: 1.4rem var(--rail-pad) 2rem; }
 
   .load-more {
     display: flex;
@@ -445,10 +259,7 @@
     margin-top: 2rem;
   }
 
-  .load-more-error {
-    color: var(--text-muted);
-    font-size: 0.85rem;
-  }
+  .load-more-error { color: var(--text-muted); font-size: 0.85rem; }
 
   .status {
     color: var(--text-muted);
@@ -465,40 +276,10 @@
     gap: 10px;
   }
 
-  @media (max-width: 1180px) {
-    .grid {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-    }
-  }
-
-  @media (max-width: 880px) {
-    .grid {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-  }
-
+  @media (max-width: 1180px) { .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  @media (max-width: 880px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   @media (max-width: 600px) {
-    .explore-page {
-      padding: 1rem var(--rail-pad) 1.5rem;
-    }
-
-    .search-input {
-      font-size: 1rem;
-      min-height: 44px;
-    }
-
-    .channel-chip {
-      min-height: 44px;
-    }
-
-    .year-input {
-      width: 84px;
-      height: 44px;
-      font-size: 1rem;
-    }
-
-    .grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
+    .explore-page { padding: 1rem var(--rail-pad) 1.5rem; }
+    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
 </style>

@@ -1,19 +1,17 @@
 <script lang="ts">
-  import Hls from "hls.js";
-  import { isAdUrl } from "#lib/adblock";
+  import type Hls from "hls.js";
   import DownloadButton from "#lib/components/DownloadButton.svelte";
-  import Menu from "#lib/components/ui/Menu.svelte";
+  import PlayerToolbar from "#lib/components/PlayerToolbar.svelte";
   import type { DownloadItem } from "#lib/downloads.svelte";
   import { landscapeFullscreen } from "#lib/fullscreen";
-  import { createMoviebaiHlsLoader } from "#lib/hls-loader";
   import { parseEmbedProgress } from "#lib/providers";
   import { isTauriRuntime } from "#lib/proxy";
-  import { goto } from "$app/navigation";
   import { appStore } from "#lib/state.svelte";
-  import { watchParty } from "#lib/watch-party.svelte";
-  import PartyOverlay from "./PartyOverlay.svelte";
   import { fileToSubtitleTrack, loadSubtitleBlobUrl } from "#lib/subtitles";
   import type { StreamSource, SubtitleTrack } from "#lib/types";
+  import { attachVideoSource, type HlsLevelInfo } from "#lib/video-attach";
+  import { watchParty } from "#lib/watch-party.svelte";
+  import PartyOverlay from "./PartyOverlay.svelte";
 
   let {
     sources = [],
@@ -41,7 +39,7 @@
   let videoDuration = $state<number | undefined>(undefined);
   let selectedId = $state("");
   let errorMessage = $state("");
-  let hlsLevels = $state<Array<{ index: number; label: string }>>([]);
+  let hlsLevels = $state<HlsLevelInfo[]>([]);
   let currentLevel = $state(-1);
 
   let extraSubtitles = $state<SubtitleTrack[]>([]);
@@ -53,8 +51,6 @@
   let lastSavedTime = 0;
   let pendingBlobUrls: string[] = [];
 
-  const adblockOn = $derived(appStore.settings.adblockEnabled);
-
   const allSources = $derived(sources);
   const activeSource = $derived(
     allSources.find((s) => s.id === selectedId) ?? allSources[0] ?? null,
@@ -63,7 +59,6 @@
     ...(activeSource?.subtitles ?? []),
     ...extraSubtitles,
   ]);
-
   const hasOtherServer = $derived(allSources.length > 1);
   const showServerPicker = $derived(appStore.settings.showServerPicker && hasOtherServer);
   const hasToolbarControls = $derived(
@@ -93,19 +88,14 @@
   }
 
   function revokeTempBlobs() {
-    for (const url of pendingBlobUrls) {
-      URL.revokeObjectURL(url);
-    }
+    for (const url of pendingBlobUrls) URL.revokeObjectURL(url);
     pendingBlobUrls = [];
   }
 
   $effect(() => {
     const first = sources[0];
-    if (first) {
-      selectedId = first.id;
-    } else if (!allSources.some((s) => s.id === selectedId)) {
-      selectedId = allSources[0]?.id ?? "";
-    }
+    if (first) selectedId = first.id;
+    else if (!allSources.some((s) => s.id === selectedId)) selectedId = allSources[0]?.id ?? "";
   });
 
   $effect(() => {
@@ -120,79 +110,27 @@
 
     if (!src || src.kind === "embed" || !el) return;
 
-    const seekToInitial = () => {
-      if (initialPosition > 5 && el.duration && initialPosition < el.duration - 10) {
-        el.currentTime = initialPosition;
-      }
-    };
-
-    if (src.kind === "hls") {
-      const needsProxy =
-        isTauriRuntime() &&
-        (useProxy || Boolean(src.headers && Object.keys(src.headers).length > 0));
-
-      if (Hls.isSupported()) {
-        const config: Partial<Hls["config"]> = {
-          enableWorker: true,
-          lowLatencyMode: false,
-        };
-        if (needsProxy || adblock) {
-          config.loader = createMoviebaiHlsLoader({
-            useProxy: needsProxy,
-            customHeaders: src.headers,
-            adblockEnabled: adblock,
-          }) as unknown as typeof Hls.DefaultConfig.loader;
-        }
-        const hls = new Hls(config);
-        hlsInstance = hls;
-
-        hls.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
-          hlsLevels = data.levels.map((lvl, idx) => ({
-            index: idx,
-            label: lvl.height ? `${lvl.height}p` : `Level ${idx + 1}`,
-          }));
+    const attached = attachVideoSource(
+      el,
+      src,
+      { initialPosition, useProxy, adblock },
+      {
+        onLevels: (levels) => {
+          hlsLevels = levels;
           currentLevel = -1;
-          seekToInitial();
-        });
-
-        hls.on(Hls.Events.ERROR, (_event, data) => {
-          if (!data.fatal) return;
-          if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-            errorMessage = `Stream load failed (${data.details}). Try another server or toggle Rust Proxy in Settings.`;
-          } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-            hls.recoverMediaError();
-          } else {
-            errorMessage = `Playback error (${data.details}).`;
-          }
-        });
-
-        hls.loadSource(src.url);
-        hls.attachMedia(el);
-      } else if (el.canPlayType("application/vnd.apple.mpegurl")) {
-        if (adblock && isAdUrl(src.url)) {
-          errorMessage = "Blocked ad stream URL. Try another server.";
-          return;
-        }
-        el.src = src.url;
-        el.addEventListener("loadedmetadata", seekToInitial, { once: true });
-      } else {
-        errorMessage = "HLS playback is not supported in this browser engine.";
-      }
-    } else {
-      if (adblock && isAdUrl(src.url)) {
-        errorMessage = "Blocked ad stream URL. Try another server.";
-        return;
-      }
-      el.src = src.url;
-      el.addEventListener("loadedmetadata", seekToInitial, { once: true });
-    }
+        },
+        onError: (msg) => {
+          errorMessage = msg;
+        },
+      },
+    );
+    hlsInstance = attached.hls;
 
     return () => {
+      attached.destroy();
       cleanupHls();
     };
   });
-
-  let joinCode = $state("");
 
   $effect(() => {
     if (videoEl && (activeSource?.kind === "hls" || activeSource?.kind === "mp4")) {
@@ -226,20 +164,6 @@
     return () => window.removeEventListener("message", onMessage);
   });
 
-  function hostParty() {
-    watchParty.host();
-    if (!watchParty.code) return;
-    const url = new URL(location.href);
-    url.pathname = "/party";
-    url.searchParams.set("room", watchParty.code);
-    void goto(url.pathname + url.search);
-  }
-
-  function joinParty() {
-    const code = joinCode.trim().toUpperCase();
-    if (code) void goto(`/party?room=${encodeURIComponent(code)}`);
-  }
-
   $effect(() => {
     const idx = activeSubIndex;
     const tracks = allSubtitles;
@@ -254,9 +178,7 @@
     loadSubtitleBlobUrl(tracks[idx], useProxy, headers)
       .then((blobUrl) => {
         if (cancelled) return;
-        if (!tracks[idx].url.startsWith("blob:")) {
-          pendingBlobUrls.push(blobUrl);
-        }
+        if (!tracks[idx].url.startsWith("blob:")) pendingBlobUrls.push(blobUrl);
         resolvedSubUrl = blobUrl;
       })
       .catch((err) => {
@@ -269,18 +191,14 @@
     };
   });
 
-  $effect(() => {
-    return () => {
-      cleanupHls();
-      revokeTempBlobs();
-    };
+  $effect(() => () => {
+    cleanupHls();
+    revokeTempBlobs();
   });
 
   function setQuality(levelIndex: number) {
     currentLevel = levelIndex;
-    if (hlsInstance) {
-      hlsInstance.currentLevel = levelIndex;
-    }
+    if (hlsInstance) hlsInstance.currentLevel = levelIndex;
   }
 
   function handleTimeUpdate() {
@@ -373,12 +291,8 @@
           <div class="stage-spinner" role="status" aria-label="Loading stream"></div>
         {:else}
           <h3>No stream source configured yet</h3>
-          <p>
-            Check playback and proxy preferences in Profile.
-          </p>
-          <a href="/profile" class="btn btn-primary">
-            Profile &amp; Settings
-          </a>
+          <p>Check playback and proxy preferences in Profile.</p>
+          <a href="/profile" class="btn btn-primary">Profile &amp; Settings</a>
         {/if}
       </div>
     {/if}
@@ -391,9 +305,7 @@
     <div class="notice error" role="alert">
       <span>{errorMessage}</span>
       {#if hasOtherServer}
-        <button type="button" class="retry-btn" onclick={tryNextServer}>
-          Try Next Server ›
-        </button>
+        <button type="button" class="retry-btn" onclick={tryNextServer}>Try Next Server ›</button>
       {/if}
     </div>
   {/if}
@@ -401,48 +313,22 @@
     <div class="notice warn">{subError}</div>
   {/if}
 
-  {#if !offline}
-    {#if hasToolbarControls}
-      <div class="toolbar">
-        <div class="controls-right">
-          {#if showServerPicker}
-            <Menu label="Server" size="sm" selected={activeSource?.id} items={allSources.map((src) => ({ label: src.label, value: src.id }))} onselect={(v) => { selectedId = v; errorMessage = ""; }}>{activeSource?.label ?? "Server"}</Menu>
-          {/if}
-
-          {#if hlsLevels.length > 1}
-            <Menu label="Quality" size="sm" selected={String(currentLevel)} items={[{ label: "Auto", value: "-1" }, ...hlsLevels.map((l) => ({ label: l.label, value: String(l.index) }))]} onselect={(v) => setQuality(Number(v))}>{currentLevel === -1 ? "Auto" : (hlsLevels.find((l) => l.index === currentLevel)?.label ?? "Quality")}</Menu>
-          {/if}
-
-          {#if activeSource && activeSource.kind !== "embed"}
-            <Menu label="Subtitles" size="sm" selected={String(activeSubIndex)} items={[{ label: "Off", value: "-1" }, ...allSubtitles.map((sub, idx) => ({ label: sub.label, value: String(idx) }))]} onselect={(v) => (activeSubIndex = Number(v))}>CC: {activeSubIndex < 0 ? "Off" : (allSubtitles[activeSubIndex]?.label ?? "On")}</Menu>
-
-            <label class="file-btn">
-              + .SRT/.VTT
-              <input type="file" accept=".srt,.vtt,text/vtt" onchange={handleSubtitleFile} hidden />
-            </label>
-          {/if}
-
-          {#if activeSource && !watchParty.role}
-            <form class="party" onsubmit={(e) => { e.preventDefault(); joinParty(); }}>
-              <button type="button" class="btn btn-secondary" onclick={hostParty}>Watch party</button>
-              <input bind:value={joinCode} maxlength="6" placeholder="Code" aria-label="Watch party code" />
-              <button type="submit" class="btn btn-secondary" disabled={!joinCode.trim()}>Join</button>
-            </form>
-          {/if}
-
-          {#if watchParty.role && activeSource?.kind === "embed"}
-            <p class="party-note">Sync limited: this server can't share play/pause. Pick another server for full sync.</p>
-          {/if}
-
-          {#if hasNextEpisode && onNextEpisode}
-            <button type="button" class="btn btn-secondary next-btn" onclick={onNextEpisode}>
-              Next Ep ›
-            </button>
-          {/if}
-        </div>
-      </div>
-    {/if}
-
+  {#if !offline && hasToolbarControls}
+    <PlayerToolbar
+      {allSources}
+      {activeSource}
+      {showServerPicker}
+      {hlsLevels}
+      {currentLevel}
+      {allSubtitles}
+      {activeSubIndex}
+      {hasNextEpisode}
+      onSelectSource={(id) => { selectedId = id; errorMessage = ""; }}
+      onSelectQuality={setQuality}
+      onSelectSubtitle={(idx) => (activeSubIndex = idx)}
+      onSubtitleFile={handleSubtitleFile}
+      {onNextEpisode}
+    />
   {/if}
 
   {#if downloadItem && isTauriRuntime()}
@@ -451,11 +337,7 @@
 </div>
 
 <style>
-  .player-shell {
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-  }
+  .player-shell { display: flex; flex-direction: column; gap: 0.75rem; }
 
   .stage {
     position: relative;
@@ -476,8 +358,7 @@
     pointer-events: none;
   }
 
-  video,
-  iframe {
+  video, iframe {
     position: relative;
     z-index: 1;
     width: 100%;
@@ -487,9 +368,7 @@
     background: #000;
   }
 
-  iframe {
-    background: transparent;
-  }
+  iframe { background: transparent; }
 
   .stage-empty {
     position: relative;
@@ -519,22 +398,10 @@
     animation: stage-spin 0.8s linear infinite;
   }
 
-  @keyframes stage-spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
+  @keyframes stage-spin { to { transform: rotate(360deg); } }
 
-  .stage-empty h3 {
-    margin: 0;
-    color: var(--text);
-  }
-
-  .stage-empty p {
-    margin: 0;
-    max-width: 480px;
-    font-size: 0.92rem;
-  }
+  .stage-empty h3 { margin: 0; color: var(--text); }
+  .stage-empty p { margin: 0; max-width: 480px; font-size: 0.92rem; }
 
   .notice {
     padding: 0.65rem 0.9rem;
@@ -568,83 +435,5 @@
     background: rgba(245, 181, 10, 0.12);
     border-color: rgba(245, 181, 10, 0.35);
     color: #ffe299;
-  }
-
-  .toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 0.75rem;
-    padding: 0.85rem 1rem;
-    border-radius: var(--radius-md);
-    background: var(--bg-elevated);
-    border: 1px solid var(--border);
-  }
-
-  .controls-right {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-  }
-
-
-  .file-btn {
-    display: inline-flex;
-    align-items: center;
-    padding: 0.4rem 0.72rem;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border);
-    background: var(--bg-card);
-    font-size: 0.8rem;
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  .file-btn:hover {
-    border-color: var(--border-strong);
-  }
-
-  .party {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-  }
-
-  .party input {
-    width: 5rem;
-    text-transform: uppercase;
-  }
-
-  .party-note {
-    margin: 0;
-    color: var(--gold);
-    font-size: 0.8rem;
-  }
-
-  .next-btn {
-    min-height: 34px;
-    padding: 0.35rem 0.75rem;
-    font-size: 0.82rem;
-  }
-
-  @media (max-width: 640px) {
-    .toolbar {
-      padding: 0.75rem;
-      gap: 0.65rem;
-    }
-
-    .controls-right {
-      width: 100%;
-      gap: 0.45rem;
-    }
-
-
-    .file-btn,
-    .next-btn {
-      min-height: 44px;
-    }
-
   }
 </style>
