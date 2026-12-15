@@ -99,7 +99,7 @@ export function parseStremioStreams(
       : [];
 
     results.push({
-      id: `${providerName}-stremio-${idx}`,
+      id: `${providerId ?? providerName}-stremio-${idx}`,
       label: label.slice(0, 80),
       provider: providerName,
       providerId,
