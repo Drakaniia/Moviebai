@@ -11,7 +11,7 @@
   import { goto } from "$app/navigation";
   import { appStore } from "#lib/state.svelte";
   import { watchParty } from "#lib/watch-party.svelte";
-  import PartyChat from "./PartyChat.svelte";
+  import PartyOverlay from "./PartyOverlay.svelte";
   import { fileToSubtitleTrack, loadSubtitleBlobUrl } from "#lib/subtitles";
   import type { StreamSource, SubtitleTrack } from "#lib/types";
 
@@ -69,7 +69,6 @@
     showServerPicker ||
       hlsLevels.length > 1 ||
       Boolean(activeSource) ||
-      Boolean(watchParty.role) ||
       (hasNextEpisode && Boolean(onNextEpisode)),
   );
 
@@ -225,12 +224,19 @@
     return () => window.removeEventListener("message", onMessage);
   });
 
-  $effect(() => {
-    const href = watchParty.redirect;
-    if (!href) return;
-    watchParty.redirect = null;
-    goto(href).catch(() => (watchParty.error = "Could not open the host's page."));
-  });
+  function hostParty() {
+    watchParty.host();
+    if (!watchParty.code) return;
+    const url = new URL(location.href);
+    url.pathname = "/party";
+    url.searchParams.set("room", watchParty.code);
+    void goto(url.pathname + url.search);
+  }
+
+  function joinParty() {
+    const code = joinCode.trim().toUpperCase();
+    if (code) void goto(`/party?room=${encodeURIComponent(code)}`);
+  }
 
   $effect(() => {
     const idx = activeSubIndex;
@@ -368,6 +374,9 @@
         {/if}
       </div>
     {/if}
+    {#if watchParty.role}
+      <PartyOverlay />
+    {/if}
   </div>
 
   {#if errorMessage}
@@ -405,39 +414,16 @@
             </label>
           {/if}
 
-          {#if activeSource || watchParty.role}
-            <div class="party">
-              {#if watchParty.role}
-                <span>
-                  Party <strong>{watchParty.code}</strong>
-                  {watchParty.role === "host" ? `(${watchParty.peers} joined)` : ""}
-                  {#if activeSource?.kind === "embed"}
-                    <small class="party-mode">· chat &amp; page sync</small>
-                  {/if}
-                </span>
-                <button type="button" class="btn btn-secondary" onclick={() => watchParty.leave()}>
-                  Leave
-                </button>
-              {:else}
-                <button type="button" class="btn btn-secondary" onclick={() => watchParty.host()}>
-                  Host party
-                </button>
-                <input
-                  bind:value={joinCode}
-                  maxlength="6"
-                  placeholder="Code"
-                  aria-label="Watch party code"
-                />
-                <button
-                  type="button"
-                  class="btn btn-secondary"
-                  onclick={() => watchParty.join(joinCode)}
-                >
-                  Join
-                </button>
-              {/if}
-              {#if watchParty.error}<span class="party-error">{watchParty.error}</span>{/if}
-            </div>
+          {#if activeSource && !watchParty.role}
+            <form class="party" onsubmit={(e) => { e.preventDefault(); joinParty(); }}>
+              <button type="button" class="btn btn-secondary" onclick={hostParty}>Watch party</button>
+              <input bind:value={joinCode} maxlength="6" placeholder="Code" aria-label="Watch party code" />
+              <button type="submit" class="btn btn-secondary" disabled={!joinCode.trim()}>Join</button>
+            </form>
+          {/if}
+
+          {#if watchParty.role && activeSource?.kind === "embed"}
+            <p class="party-note">Sync limited: this server can't share play/pause. Pick another server for full sync.</p>
           {/if}
 
           {#if hasNextEpisode && onNextEpisode}
@@ -449,9 +435,6 @@
       </div>
     {/if}
 
-    {#if watchParty.role}
-      <PartyChat />
-    {/if}
   {/if}
 
   {#if downloadItem && isTauriRuntime()}
@@ -626,13 +609,10 @@
     text-transform: uppercase;
   }
 
-  .party-error {
-    color: var(--danger, #e5484d);
-  }
-
-  .party-mode {
-    color: var(--text-muted);
-    font-size: 0.76rem;
+  .party-note {
+    margin: 0;
+    color: var(--gold);
+    font-size: 0.8rem;
   }
 
   .next-btn {
