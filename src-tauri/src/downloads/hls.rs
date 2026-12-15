@@ -75,7 +75,7 @@ fn parse_iv(raw: &str) -> Result<[u8; 16], String> {
         .map_err(|_| "The stream has an invalid encryption IV.".to_string())
 }
 
-fn label(height: u32, bandwidth: u64) -> String {
+pub(super) fn label(height: u32, bandwidth: u64) -> String {
     let rate = format!("{:.1} Mbps", bandwidth as f64 / 1_000_000.0);
     match (height, bandwidth) {
         (0, 0) => "Auto".into(),

@@ -745,6 +745,34 @@ fn is_ad_url(raw: &str) -> bool {
         .any(|marker| path_and_query.contains(marker))
 }
 
+/// Sends media the player loaded to the frontend, with the headers its CDN expects.
+#[cfg(windows)]
+fn emit_captured_media(
+    app: &tauri::AppHandle,
+    request: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2WebResourceRequest,
+    uri: &str,
+    kind: &str,
+) {
+    use tauri::Emitter;
+    use webview2_com::take_pwstr;
+    use windows_core::{HSTRING, PWSTR};
+
+    let headers = unsafe { request.Headers() }.ok();
+    let header = |name: &str| -> Option<String> {
+        let mut value = PWSTR::null();
+        unsafe { headers.as_ref()?.GetHeader(&HSTRING::from(name), &mut value) }.ok()?;
+        Some(take_pwstr(value)).filter(|value| !value.is_empty())
+    };
+    let captured: HashMap<&str, String> = ["Referer", "Origin", "User-Agent"]
+        .into_iter()
+        .filter_map(|name| Some((name, header(name)?)))
+        .collect();
+    let _ = app.emit(
+        "media-captured",
+        serde_json::json!({ "url": uri, "kind": kind, "headers": captured }),
+    );
+}
+
 #[cfg(windows)]
 fn install_webview2_adblock(
     window: &tauri::WebviewWindow,
@@ -755,10 +783,11 @@ fn install_webview2_adblock(
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT,
         COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT,
-        COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL, ICoreWebView2_22,
+        COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL, ICoreWebView2_2, ICoreWebView2_22,
     };
-    use tauri::Emitter;
-    use webview2_com::{take_pwstr, WebResourceRequestedEventHandler};
+    use webview2_com::{
+        take_pwstr, WebResourceRequestedEventHandler, WebResourceResponseReceivedEventHandler,
+    };
     use windows::Win32::UI::Shell::SHCreateMemStream;
     use windows_core::{Interface, HSTRING, PWSTR};
 
@@ -767,6 +796,46 @@ fn install_webview2_adblock(
         let Ok(webview) = platform_webview.controller().CoreWebView2() else {
             return;
         };
+
+        // Streams served from URLs without a media extension are only recognizable by Content-Type.
+        if let Ok(webview_2) = webview.cast::<ICoreWebView2_2>() {
+            let app = app.clone();
+            let mut response_token = 0i64;
+            let _ = webview_2.add_WebResourceResponseReceived(
+                &WebResourceResponseReceivedEventHandler::create(Box::new(move |_, args| {
+                    let Some(args) = args else {
+                        return Ok(());
+                    };
+                    let request = args.Request()?;
+                    let mut uri_ptr = PWSTR::null();
+                    request.Uri(&mut uri_ptr)?;
+                    let uri = take_pwstr(uri_ptr);
+                    let mut type_ptr = PWSTR::null();
+                    let content_type = args
+                        .Response()?
+                        .Headers()?
+                        .GetHeader(&HSTRING::from("Content-Type"), &mut type_ptr)
+                        .map(|_| take_pwstr(type_ptr))
+                        .unwrap_or_default();
+                    let kind = downloads::capture_kind_from_type(&uri, &content_type);
+                    // shortcut: debug-only diagnostics for issue #25, remove once capture is confirmed fixed.
+                    if cfg!(debug_assertions)
+                        && !["image/", "font/", "text/css", "javascript", "text/html", "json"]
+                            .iter()
+                            .any(|skip| content_type.contains(skip))
+                    {
+                        eprintln!("[capture] response {content_type:?} -> {kind:?} {uri}");
+                    }
+                    if let Some(kind) = kind {
+                        emit_captured_media(&app, &request, &uri, kind);
+                    } else if downloads::is_playback_traffic(&uri, &content_type) {
+                        let _ = tauri::Emitter::emit(&app, "media-playing", ());
+                    }
+                    Ok(())
+                })),
+                &mut response_token,
+            );
+        }
 
         for pattern in ["http://*", "https://*"] {
             let filter = HSTRING::from(pattern);
@@ -779,6 +848,10 @@ fn install_webview2_adblock(
                     );
                 }
                 Err(_) => {
+                    // Without request source kinds the filter may miss iframe requests, where embeds load media.
+                    if cfg!(debug_assertions) {
+                        eprintln!("[capture] ICoreWebView2_22 unavailable: iframe requests may be missed");
+                    }
                     let _ = webview.AddWebResourceRequestedFilter(
                         &filter,
                         COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
@@ -800,20 +873,10 @@ fn install_webview2_adblock(
 
                 // Report playable media so the player can offer a native download.
                 if let Some(kind) = downloads::capture_kind(&uri) {
-                    let headers = request.Headers().ok();
-                    let header = |name: &str| -> Option<String> {
-                        let mut value = PWSTR::null();
-                        headers.as_ref()?.GetHeader(&HSTRING::from(name), &mut value).ok()?;
-                        Some(take_pwstr(value)).filter(|value| !value.is_empty())
-                    };
-                    let captured: HashMap<&str, String> = ["Referer", "Origin", "User-Agent"]
-                        .into_iter()
-                        .filter_map(|name| Some((name, header(name)?)))
-                        .collect();
-                    let _ = app.emit(
-                        "media-captured",
-                        serde_json::json!({ "url": uri, "kind": kind, "headers": captured }),
-                    );
+                    if cfg!(debug_assertions) {
+                        eprintln!("[capture] request -> {kind} {uri}");
+                    }
+                    emit_captured_media(&app, &request, &uri, kind);
                 }
 
                 if !enabled.load(Ordering::Relaxed) {

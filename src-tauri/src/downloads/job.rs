@@ -1,4 +1,4 @@
-use super::{DownloadRequest, Downloads, Status, StreamKind, hls, storage_error};
+use super::{DownloadRequest, Downloads, Status, StreamKind, dash, hls, storage_error};
 use crate::{build_header_map, validate_proxy_url};
 use futures_util::{TryStreamExt, stream};
 use reqwest::{Client, Response, StatusCode, header, header::HeaderMap, redirect::Policy};
@@ -146,6 +146,12 @@ pub async fn probe(url: &str, headers: &HashMap<String, String>) -> Result<Probe
     let mut response = send(url, &headers).await?;
     let base = response.url().clone();
     let first = response.chunk().await.ok().flatten().unwrap_or_default();
+    if dash::is_manifest(&first) {
+        let mut text = first.to_vec();
+        text.extend(read_limited(response, MAX_PLAYLIST_BYTES).await?);
+        let variants = dash::variants(&String::from_utf8_lossy(&text), &base)?;
+        return Ok(Probe { kind: StreamKind::Dash, variants });
+    }
     if !hls::is_playlist(&first) {
         let variant = hls::Variant { url: url.into(), audio: None, label: "Original".into(), bandwidth: 0, height: 0 };
         return Ok(Probe { kind: StreamKind::File, variants: vec![variant] });
@@ -161,7 +167,15 @@ pub async fn probe(url: &str, headers: &HashMap<String, String>) -> Result<Probe
     Ok(Probe { kind: StreamKind::Hls, variants })
 }
 
-async fn media_playlist(url: &str, headers: &HeaderMap) -> Result<hls::MediaPlaylist, String> {
+async fn media_playlist(kind: StreamKind, url: &str, headers: &HeaderMap) -> Result<hls::MediaPlaylist, String> {
+    if kind == StreamKind::Dash {
+        // DASH variant URLs are the manifest URL with the representation id as fragment.
+        let id = Url::parse(url).ok().and_then(|url| url.fragment().map(String::from)).unwrap_or_default();
+        let response = send(url, headers).await?;
+        let base = response.url().clone();
+        let text = read_limited(response, MAX_PLAYLIST_BYTES).await?;
+        return dash::media(&String::from_utf8_lossy(&text), &base, &id);
+    }
     let mut url = url.to_string();
     for _ in 0..2 {
         let response = send(&url, headers).await?;
@@ -230,25 +244,27 @@ async fn download_track(
     Ok(output)
 }
 
-async fn fetch_hls(
+/// Downloads a segmented (HLS or DASH) stream: video track plus optional separate audio track.
+async fn fetch_segments(
     request: &DownloadRequest,
     headers: &HeaderMap,
     staging: &Path,
     progress: &Progress<'_>,
 ) -> Result<(Vec<PathBuf>, &'static str), String> {
-    let video = media_playlist(&request.url, headers).await?;
+    let video = media_playlist(request.kind, &request.url, headers).await?;
     let audio = match &request.audio {
-        Some(url) => Some(media_playlist(url, headers).await?),
+        Some(url) => Some(media_playlist(request.kind, url, headers).await?),
         None => None,
     };
     let count = video.segments.len() + audio.as_ref().map_or(0, |audio| audio.segments.len());
-    // A refreshed link with a different segment layout cannot reuse cached segments.
+    // A refreshed link with a different segment layout or quality cannot reuse cached segments.
     let marker = staging.join("segments");
-    if fs::read_to_string(&marker).await.ok() != Some(count.to_string()) {
+    let signature = format!("{count}:{}", request.quality.as_deref().unwrap_or(""));
+    if fs::read_to_string(&marker).await.ok().as_deref() != Some(signature.as_str()) {
         for dir in ["video", "audio"] {
             let _ = fs::remove_dir_all(staging.join(dir)).await;
         }
-        fs::write(&marker, count.to_string()).await.map_err(storage_error)?;
+        fs::write(&marker, signature).await.map_err(storage_error)?;
     }
     progress.total.store(count as u64, Ordering::Relaxed);
     let mut inputs = vec![download_track(&video, headers, &staging.join("video"), progress).await?];
@@ -387,7 +403,7 @@ async fn remux(inputs: &[PathBuf], output: &Path) -> Result<(), String> {
 /// Puts the finished video in the download folder. Returns the path and whether it is final.
 async fn place_video(kind: StreamKind, inputs: &[PathBuf], ext: &str, folder: &Path, base: &str) -> Result<(PathBuf, bool), String> {
     #[cfg(not(target_os = "android"))]
-    if kind == StreamKind::Hls {
+    if kind != StreamKind::File {
         let target = unique_path(folder, base, "mp4");
         remux(inputs, &target).await?;
         return Ok((target, true));
@@ -410,7 +426,7 @@ pub async fn run(app: &AppHandle, key: &str) -> Result<(), String> {
     let progress = Progress::new(app, key);
     let (inputs, ext) = match request.kind {
         StreamKind::File => fetch_file(&request.url, &headers, &staging, &progress).await?,
-        StreamKind::Hls => fetch_hls(request, &headers, &staging, &progress).await?,
+        StreamKind::Hls | StreamKind::Dash => fetch_segments(request, &headers, &staging, &progress).await?,
     };
     progress.emit(true);
     let subtitles = fetch_subtitles(&request.subtitles, &headers, &staging).await;
@@ -465,7 +481,7 @@ mod tests {
             assert!(probe.variants.len() > 1, "expected a quality list");
             let variant = probe.variants.iter().min_by_key(|v| v.bandwidth).unwrap();
             let headers = request_headers(&HashMap::new()).unwrap();
-            let playlist = media_playlist(&variant.url, &headers).await.unwrap();
+            let playlist = media_playlist(StreamKind::Hls, &variant.url, &headers).await.unwrap();
             let dir = std::env::temp_dir().join(format!("moviebai-e2e-{}", uuid::Uuid::new_v4().simple()));
             std::fs::create_dir_all(&dir).unwrap();
             let ts = dir.join("video.ts");
