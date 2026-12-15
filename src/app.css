@@ -386,6 +386,33 @@ body.is-video-fullscreen .update-toast {
   transform: none;
 }
 
+/* TV mode (Android TV, or desktop "TV Mode" setting): D-pad focus must be obvious from the couch */
+html.tv-mode :focus {
+  outline: 3px solid var(--accent-hover);
+  outline-offset: 2px;
+  /* Keep the focused item clear of the fixed header when spatial nav scrolls it into view */
+  scroll-margin: calc(var(--nav-height) + 24px) 48px 64px;
+}
+
+/* Cards and rails clip overflow, so draw their ring inside */
+html.tv-mode .of-media-card:focus-within {
+  outline: 3px solid var(--accent-hover);
+  outline-offset: -3px;
+}
+
+html.tv-mode .of-media-card__link:focus {
+  outline: none;
+}
+
+html.tv-mode .of-media-card__heart:focus {
+  outline-offset: -2px;
+}
+
+/* Focus moves through rails directly; scroll arrows would only be extra stops */
+html.tv-mode .of-browse-rail__arrows {
+  display: none;
+}
+
 /* Instant press feedback for custom icon controls */
 .of-icon-button:active,
 .of-home-hero__icon-btn:active,

@@ -1,6 +1,7 @@
 <script lang="ts">
   import Segmented from "./ui/Segmented.svelte";
   import Toggle from "./ui/Toggle.svelte";
+  import { isAndroidTv } from "#lib/tv";
   import { watchParty } from "#lib/watch-party.svelte";
   import { CHAT_MAX, EMOJIS, NAME_MAX, REACTIONS, nameHue } from "#lib/watch-party-msg";
 
@@ -84,17 +85,20 @@
       </div>
     {/if}
 
-    <form class="composer" onsubmit={send}>
-      <button
-        type="button"
-        class="btn btn-ghost btn-icon"
-        aria-label="Emoji"
-        aria-expanded={picker}
-        onclick={() => (picker = !picker)}
-      >😊</button>
-      <input bind:this={input} bind:value={draft} maxlength={CHAT_MAX} placeholder="Say something…" aria-label="Chat message" />
-      <button type="submit" class="btn btn-primary" disabled={!draft.trim()}>Send</button>
-    </form>
+    <!-- Typing with a TV remote is painful; reactions above still work. -->
+    {#if !isAndroidTv()}
+      <form class="composer" onsubmit={send}>
+        <button
+          type="button"
+          class="btn btn-ghost btn-icon"
+          aria-label="Emoji"
+          aria-expanded={picker}
+          onclick={() => (picker = !picker)}
+        >😊</button>
+        <input bind:this={input} bind:value={draft} maxlength={CHAT_MAX} placeholder="Say something…" aria-label="Chat message" />
+        <button type="submit" class="btn btn-primary" disabled={!draft.trim()}>Send</button>
+      </form>
+    {/if}
   {:else}
     <form class="name-form" onsubmit={rename}>
       <label for="party-name">Your name</label>

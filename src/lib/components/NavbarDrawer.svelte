@@ -1,5 +1,6 @@
 <script lang="ts">
   import { isTauriRuntime } from "#lib/proxy";
+  import { isAndroidTv } from "#lib/tv";
   import { appStore } from "#lib/state.svelte";
 
   let {
@@ -32,6 +33,7 @@
   id="of-drawer"
   class="of-drawer"
   class:is-open={open}
+  data-focus-trap={open || undefined}
   aria-hidden={!open}
   ontouchstart={onDrawerTouchStart}
   ontouchend={onDrawerTouchEnd}
@@ -70,7 +72,7 @@
       <span>MY LIST {#if appStore.watchlist.length > 0}({appStore.watchlist.length}){/if}</span>
       <span class="drawer-chev">›</span>
     </button>
-    {#if isTauriRuntime()}
+    {#if isTauriRuntime() && !isAndroidTv()}
       <button type="button" class="drawer-link" class:is-active={isActive("/downloads")} onclick={() => onNavigate("/downloads")}>
         <span class="drawer-dot"></span>
         <span>DOWNLOADS</span>

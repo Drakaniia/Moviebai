@@ -5,12 +5,14 @@
   import Toggle from "#lib/components/ui/Toggle.svelte";
   import { isTauriRuntime } from "#lib/proxy";
   import { appStore } from "#lib/state.svelte";
+  import { isAndroidTv } from "#lib/tv";
   import { checkForUpdate, getAppVersion, type UpdateInfo } from "#lib/updater";
 
   let useRustProxy = $state(appStore.settings.useRustProxy);
   let adblockEnabled = $state(appStore.settings.adblockEnabled);
   let showServerPicker = $state(appStore.settings.showServerPicker);
   let defaultServerId = $state(appStore.settings.defaultServerId ?? "builtin-vidfast");
+  let tvMode = $state(Boolean(appStore.settings.tvMode));
   let savedNotice = $state(false);
   let savedTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -79,6 +81,7 @@
       adblockEnabled,
       showServerPicker,
       defaultServerId,
+      tvMode,
     });
     savedNotice = true;
     clearTimeout(savedTimer);
@@ -171,6 +174,16 @@
           </div>
           <Toggle bare label="Show Server Dropdown" bind:checked={showServerPicker} onchange={savePreferences} />
         </div>
+
+        {#if !isAndroidTv()}
+          <div class="setting-row">
+            <div class="setting-copy">
+              <strong>TV Mode</strong>
+              <p class="hint">Fullscreen, larger UI, and arrow-key / remote navigation. Backspace goes back.</p>
+            </div>
+            <Toggle bare label="TV Mode" bind:checked={tvMode} onchange={savePreferences} />
+          </div>
+        {/if}
       </div>
     </section>
 
@@ -222,7 +235,7 @@
       </div>
     </section>
 
-    {#if isTauriRuntime()}
+    {#if isTauriRuntime() && !isAndroidTv()}
       <section class="settings-section downloads-section" aria-labelledby="downloads-heading">
         <div class="section-head">
           <h2 id="downloads-heading" class="section-label">Downloads</h2>

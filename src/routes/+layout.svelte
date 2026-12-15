@@ -5,6 +5,11 @@
   import Navbar from "#lib/components/Navbar.svelte";
   import Toaster from "#lib/components/ui/Toaster.svelte";
   import { checkForUpdate, type UpdateInfo } from "#lib/updater";
+  import { isTauriRuntime } from "#lib/proxy";
+  import { appStore } from "#lib/state.svelte";
+  import { installSpatialNav } from "#lib/tv";
+  import { getCurrentWebview } from "@tauri-apps/api/webview";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
 
   let { children } = $props();
   let showScrollTop = $state(false);
@@ -33,6 +38,17 @@
       updating = false;
     }
   }
+
+  $effect(() => {
+    const tvMode = appStore.tvMode;
+    document.documentElement.classList.toggle("tv-mode", tvMode);
+    // Desktop HTPC: go fullscreen and scale up for couch distance. Android TV already scales by density.
+    if (isTauriRuntime() && !/android|iphone|ipad|ipod/i.test(navigator.userAgent)) {
+      getCurrentWindow().setFullscreen(tvMode).catch(() => {});
+      getCurrentWebview().setZoom(tvMode ? 1.25 : 1).catch(() => {});
+    }
+    return tvMode ? installSpatialNav() : undefined;
+  });
 
   $effect(() => {
     const onScroll = () => {

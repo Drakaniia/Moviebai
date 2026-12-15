@@ -6,6 +6,8 @@
   "platforms": ["linux", "macOS", "windows"],
   "permissions": [
     "updater:default",
-    "process:default"
+    "process:default",
+    "core:window:allow-set-fullscreen",
+    "core:webview:allow-set-webview-zoom"
   ]
 }

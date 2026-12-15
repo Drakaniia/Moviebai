@@ -1,3 +1,5 @@
+import { isAndroidTv } from "./tv.ts";
+
 interface AndroidFullscreenBridge {
   setImmersive?: (enabled: boolean) => void;
 }
@@ -44,7 +46,8 @@ export function landscapeFullscreen(node: HTMLElement, active = true) {
   };
 
   const apply = () => {
-    const shouldFullscreen = enabled && isMobilePhoneDevice() && isLandscapeOrientation();
+    // Android TV reports an Android UA but is never a phone; keep its toolbar reachable by D-pad.
+    const shouldFullscreen = enabled && !isAndroidTv() && isMobilePhoneDevice() && isLandscapeOrientation();
     node.classList.toggle("is-landscape-fs", shouldFullscreen);
     document.body.classList.toggle("is-video-fullscreen", shouldFullscreen);
     setImmersive(shouldFullscreen);

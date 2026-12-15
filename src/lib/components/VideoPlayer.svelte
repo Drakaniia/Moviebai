@@ -8,6 +8,7 @@
   import { isTauriRuntime } from "#lib/proxy";
   import { appStore } from "#lib/state.svelte";
   import { fileToSubtitleTrack, loadSubtitleBlobUrl } from "#lib/subtitles";
+  import { isAndroidTv, remoteKeys } from "#lib/tv";
   import type { StreamSource, SubtitleTrack } from "#lib/types";
   import { attachVideoSource, type HlsLevelInfo } from "#lib/video-attach";
   import { watchParty } from "#lib/watch-party.svelte";
@@ -253,6 +254,7 @@
       {:else}
         <video
           bind:this={videoEl}
+          use:remoteKeys={appStore.tvMode}
           controls
           playsinline
           poster={poster ?? undefined}
@@ -331,7 +333,7 @@
     />
   {/if}
 
-  {#if downloadItem && isTauriRuntime()}
+  {#if downloadItem && isTauriRuntime() && !isAndroidTv()}
     <DownloadButton item={downloadItem} source={activeSource} duration={videoDuration} />
   {/if}
 </div>
