@@ -31,6 +31,7 @@ import {
   fetchExploreChannels,
   genreNames,
   isBearerToken,
+  mapCast,
   mapTmdbItem,
   pickTrailerKey,
   tmdbImage,
@@ -39,7 +40,14 @@ import {
 import { DEFAULT_PROVIDERS } from "./default-providers.ts";
 import { filterHlsPlaylist, isAdHost, isAdUrl } from "./adblock.ts";
 import { compareSemver, getAppVersion } from "./updater.ts";
-import { downloadEstimate, formatDuration, nextSpeedSample } from "./download-stats.ts";
+import {
+  downloadEstimate,
+  formatDuration,
+  formatVariantLabel,
+  nextSpeedSample,
+  pickPreferredVariant,
+  resolveProbe,
+} from "./download-stats.ts";
 
 describe("automatic servers", () => {
   it("loads defaults on a fresh install and preserves saved disabled servers", () => {
@@ -332,6 +340,15 @@ describe("tmdb helpers", () => {
     assert.equal(isBearerToken("eyJhbGciOiJIUzI1NiJ9.payload.sig"), true);
   });
 
+  it("merges repeated TMDB cast entries so cast ids stay unique", () => {
+    const cast = mapCast([
+      { id: 1, name: "A", character: "Vision" },
+      { id: 2, name: "B" },
+      { id: 1, name: "A", character: "White Vision" },
+    ]);
+    assert.deepEqual(cast.map((c) => [c.id, c.character]), [[1, "Vision / White Vision"], [2, ""]]);
+  });
+
   it("maps TMDB movie and TV payloads consistently", () => {
     const tv = mapTmdbItem({
       id: 1396,
@@ -536,6 +553,9 @@ describe("watch party isMsg", () => {
     assert.ok(isMsg({ k: "play", t: 12.5 }));
     assert.ok(isMsg({ k: "sync", href: "/party?room=ABC234&type=tv&id=1", t: 0, playing: false }));
     assert.ok(isMsg({ k: "chat", text: "hi" }));
+    // Duplicate member ids would crash the keyed member list on guests.
+    assert.equal(isMsg({ k: "room", hostId: "h", locked: false, members: [{ id: "a", name: "A" }, { id: "a", name: "B" }] }), false);
+    assert.ok(isMsg({ k: "room", hostId: "h", locked: false, members: [{ id: "a", name: "A" }, { id: "b", name: "B" }] }));
     assert.ok(isMsg({ k: "chat", text: "hi", name: "Ana" }));
     assert.ok(isMsg({ k: "hello", name: "Ana" }));
     assert.ok(isMsg({ k: "react", emoji: "🔥" }));
@@ -651,5 +671,72 @@ describe("download stats", () => {
     assert.equal(formatDuration(42), "42s");
     assert.equal(formatDuration(125), "2m 5s");
     assert.equal(formatDuration(3720), "1h 2m");
+  });
+
+  it("formats variant labels with estimated size when duration is known", () => {
+    const v1080 = { label: "1080p · 4.0 Mbps", height: 1080, bandwidth: 4_000_000 };
+    assert.equal(formatVariantLabel(v1080, 3600), "1080p · ~1.7 GB");
+    assert.equal(formatVariantLabel(v1080, 600), "1080p · ~286.1 MB");
+    assert.equal(formatVariantLabel(v1080, undefined), "1080p · 4.0 Mbps");
+    assert.equal(formatVariantLabel({ label: "Original", height: 0, bandwidth: 0 }, 3600), "Original");
+    assert.equal(formatVariantLabel({ label: "2.0 Mbps", height: 0, bandwidth: 2_000_000 }, 600), "~143.1 MB");
+  });
+
+  it("picks preferred variant by quality cap and falls back safely", () => {
+    const variants = [
+      { label: "1080p", height: 1080, bandwidth: 5_000_000 },
+      { label: "720p", height: 720, bandwidth: 2_500_000 },
+      { label: "480p", height: 480, bandwidth: 1_000_000 },
+    ];
+    assert.equal(pickPreferredVariant(variants, "best").label, "1080p");
+    assert.equal(pickPreferredVariant(variants, "ask").label, "1080p");
+    assert.equal(pickPreferredVariant(variants, "720").label, "720p");
+    assert.equal(pickPreferredVariant(variants, "480").label, "480p");
+    assert.equal(pickPreferredVariant(variants.slice(0, 2), "480").label, "720p");
+  });
+
+  it("prefers multi-variant master playlist over newer single-variant child playlist", async () => {
+    const probed: string[] = [];
+    const res = await resolveProbe(
+      [
+        { url: "https://cdn.example/720p/index.m3u8", kind: "hls" as const },
+        { url: "https://cdn.example/master.m3u8", kind: "hls" as const },
+        { url: "https://cdn.example/video.mp4", kind: "file" as const },
+      ],
+      async (stream) => {
+        probed.push(stream.url);
+        return stream.url.includes("master")
+          ? { variants: [{ label: "1080p" }, { label: "720p" }] }
+          : { variants: [{ label: "Original" }] };
+      },
+    );
+    assert.equal(res.stream.url, "https://cdn.example/master.m3u8");
+    assert.equal(res.probe.variants.length, 2);
+    assert.deepEqual(probed, ["https://cdn.example/720p/index.m3u8", "https://cdn.example/master.m3u8"]);
+
+    // Stops before probing file candidates once an HLS fallback succeeded.
+    const singleProbed: string[] = [];
+    const single = await resolveProbe(
+      [
+        { url: "https://cdn.example/only.m3u8", kind: "hls" as const },
+        { url: "https://cdn.example/trailer.mp4", kind: "file" as const },
+      ],
+      async (stream) => {
+        singleProbed.push(stream.url);
+        return { variants: [{ label: "Original" }] };
+      },
+    );
+    assert.equal(single.stream.url, "https://cdn.example/only.m3u8");
+    assert.deepEqual(singleProbed, ["https://cdn.example/only.m3u8"]);
+  });
+
+  it("persists and validates defaultDownloadQuality in settings", () => {
+    const store = memoryStorage();
+    assert.equal(loadSettings(store).defaultDownloadQuality, "ask");
+    const settings = loadSettings(store);
+    saveSettings({ ...settings, defaultDownloadQuality: "720" }, store);
+    assert.equal(loadSettings(store).defaultDownloadQuality, "720");
+    store.setItem("moviebai.settings.v1", JSON.stringify({ defaultDownloadQuality: "999p" }));
+    assert.equal(loadSettings(store).defaultDownloadQuality, "ask");
   });
 });
