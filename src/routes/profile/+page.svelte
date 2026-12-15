@@ -16,7 +16,9 @@
 
   let appVersion = $state("");
   let checkingUpdate = $state(false);
+  let updating = $state(false);
   let updateStatus = $state("");
+  let updateError = $state("");
   let availableUpdate = $state<UpdateInfo | null>(null);
 
   const enabledProviders = $derived(appStore.settings.providers.filter((p) => p.enabled));
@@ -27,12 +29,21 @@
     getAppVersion().then((v) => {
       appVersion = v;
     });
+    checkForUpdate()
+      .then((info) => {
+        if (info) {
+          availableUpdate = info;
+          updateStatus = `v${info.version} available`;
+        }
+      })
+      .catch(() => {});
   });
 
   async function handleCheckUpdate() {
-    if (checkingUpdate) return;
+    if (checkingUpdate || updating) return;
     checkingUpdate = true;
     updateStatus = "";
+    updateError = "";
     availableUpdate = null;
     try {
       const info = await checkForUpdate();
@@ -43,9 +54,21 @@
         updateStatus = "Up to date";
       }
     } catch {
-      updateStatus = "Could not check for updates";
+      updateError = "Could not check for updates";
     } finally {
       checkingUpdate = false;
+    }
+  }
+
+  async function handleInstallUpdate() {
+    if (!availableUpdate || updating) return;
+    updating = true;
+    updateError = "";
+    try {
+      await availableUpdate.install();
+    } catch (err) {
+      updateError = err instanceof Error ? err.message : "Update failed";
+      updating = false;
     }
   }
 
@@ -148,36 +171,52 @@
           </div>
           <Toggle bare label="Show Server Dropdown" bind:checked={showServerPicker} onchange={savePreferences} />
         </div>
+      </div>
+    </section>
 
+    <section class="settings-section" aria-labelledby="updates-heading">
+      <div class="section-head">
+        <h2 id="updates-heading" class="section-label">App &amp; Updates</h2>
+        {#if availableUpdate}
+          <span class="update-badge" role="status">v{availableUpdate.version} available</span>
+        {:else if updateStatus === "Up to date"}
+          <span class="saved-status" role="status">Up to date</span>
+        {/if}
+      </div>
+
+      <div class="setting-rows">
         <div class="setting-row setting-row--static">
           <div class="setting-copy">
-            <strong>App Version</strong>
+            <strong>Version</strong>
             <p class="hint">
               {appVersion ? `v${appVersion}` : "Loading..."}
-              {#if updateStatus}
+              {#if updateStatus && !availableUpdate}
                 · {updateStatus}
               {/if}
             </p>
+            {#if updateError}
+              <p class="update-error" role="alert">{updateError}</p>
+            {/if}
           </div>
           <div class="version-actions">
             {#if availableUpdate}
               <button
                 type="button"
                 class="btn btn-primary btn-sm"
-                onclick={() => availableUpdate?.install()}
+                onclick={handleInstallUpdate}
+                disabled={updating}
               >
-                {availableUpdate.kind === "desktop" ? "Update & Restart" : "Download"}
-              </button>
-            {:else}
-              <button
-                type="button"
-                class="btn btn-secondary btn-sm"
-                onclick={handleCheckUpdate}
-                disabled={checkingUpdate}
-              >
-                {checkingUpdate ? "Checking..." : "Check for updates"}
+                {updating ? "Updating..." : availableUpdate.kind === "desktop" ? "Update & Restart" : "Download"}
               </button>
             {/if}
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              onclick={handleCheckUpdate}
+              disabled={checkingUpdate || updating}
+            >
+              {checkingUpdate ? "Checking..." : "Check for updates"}
+            </button>
           </div>
         </div>
       </div>
@@ -229,7 +268,7 @@
   }
 
   /* Last grid column: the right column on desktop, the only column on mobile. */
-  .downloads-section {
+  .settings-section {
     grid-column: -2 / -1;
   }
 
@@ -327,7 +366,21 @@
   .version-actions {
     display: flex;
     align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
     flex-shrink: 0;
+  }
+
+  .update-badge {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--accent-hover);
+  }
+
+  .update-error {
+    margin: 0.25rem 0 0;
+    font-size: 0.82rem;
+    color: var(--danger, #f87171);
   }
 
 
