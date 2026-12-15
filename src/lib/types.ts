@@ -120,6 +120,8 @@ export interface AppSettings {
   showServerPicker: boolean;
   defaultServerId?: string;
   defaultDownloadQuality?: DownloadQualityPref;
+  /** Couch/HTPC mode on desktop: D-pad navigation, fullscreen and larger UI. Always on for Android TV. */
+  tvMode?: boolean;
   providers: SourceProvider[];
 }
 

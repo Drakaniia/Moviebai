@@ -112,6 +112,7 @@ export function loadSettings(
       saved.defaultDownloadQuality && DOWNLOAD_QUALITIES.has(saved.defaultDownloadQuality)
         ? saved.defaultDownloadQuality
         : "ask",
+    tvMode: saved.tvMode === true,
     providers: mergeProviders(defaults, savedProviders),
   };
 }

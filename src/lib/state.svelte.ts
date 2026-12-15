@@ -9,6 +9,7 @@ import {
   toggleWatchlistItem,
   upsertWatchProgress,
 } from "./storage.ts";
+import { isAndroidTv } from "./tv.ts";
 import type { AppSettings, MediaItem, MediaType, WatchProgress } from "./types.ts";
 
 class AppStore {
@@ -22,6 +23,11 @@ class AppStore {
 
   get apiKey(): string {
     return effectiveTmdbKey(this.settings);
+  }
+
+  /** TV (10-foot, D-pad) UI: forced on Android TV, opt-in elsewhere. */
+  get tvMode(): boolean {
+    return isAndroidTv() || Boolean(this.settings.tvMode);
   }
 
   updateSettings(next: AppSettings): void {
