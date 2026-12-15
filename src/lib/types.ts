@@ -108,12 +108,15 @@ export interface WatchProgress {
   updatedAt: number;
 }
 
+export type DownloadQualityPref = "ask" | "best" | "1080" | "720" | "480";
+
 export interface AppSettings {
   tmdbApiKey: string;
   useRustProxy: boolean;
   adblockEnabled: boolean;
   showServerPicker: boolean;
   defaultServerId?: string;
+  defaultDownloadQuality?: DownloadQualityPref;
   providers: SourceProvider[];
 }
 

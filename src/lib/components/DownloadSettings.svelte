@@ -2,11 +2,33 @@
   import { onMount } from "svelte";
   import DownloadFolder from "#lib/components/DownloadFolder.svelte";
   import DownloadStatus from "#lib/components/DownloadStatus.svelte";
+  import Menu from "#lib/components/ui/Menu.svelte";
   import { downloads } from "#lib/downloads.svelte";
+  import { appStore } from "#lib/state.svelte";
+  import type { DownloadQualityPref } from "#lib/types";
+
+  const QUALITY_OPTIONS: Array<{ label: string; value: DownloadQualityPref }> = [
+    { label: "Always ask", value: "ask" },
+    { label: "Best", value: "best" },
+    { label: "1080p", value: "1080" },
+    { label: "720p", value: "720" },
+    { label: "480p", value: "480" },
+  ];
 
   // Paused and failed downloads still need attention, so list everything not finished.
   const unfinished = $derived(downloads.list.filter((entry) => entry.status !== "complete"));
   const saved = $derived(downloads.list.length - unfinished.length);
+  const qualityPref = $derived<DownloadQualityPref>(appStore.settings.defaultDownloadQuality ?? "ask");
+  const qualityLabel = $derived(
+    QUALITY_OPTIONS.find((option) => option.value === qualityPref)?.label ?? "Always ask",
+  );
+
+  function setQuality(value: string) {
+    appStore.updateSettings({
+      ...appStore.settings,
+      defaultDownloadQuality: value as DownloadQualityPref,
+    });
+  }
 
   onMount(() => void downloads.load());
 </script>
@@ -18,6 +40,19 @@
     <p role="alert">{downloads.error}</p>
   {:else}
     <DownloadFolder />
+    <section class="quality-row" aria-label="Default download quality">
+      <div class="quality-copy">
+        <strong>Default quality</strong>
+        <p class="hint">Choose a quality every time, or automatically pick up to your limit.</p>
+      </div>
+      <Menu
+        label="Default download quality"
+        align="end"
+        selected={qualityPref}
+        items={QUALITY_OPTIONS}
+        onselect={setQuality}
+      >{qualityLabel}</Menu>
+    </section>
     {#if unfinished.length}
       <ul class="running">
         {#each unfinished as entry (entry.key)}
@@ -40,6 +75,28 @@
   .download-settings {
     display: grid;
     gap: 0.75rem;
+  }
+
+  .quality-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+    padding: 0.85rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg-elevated);
+  }
+
+  .quality-copy {
+    display: grid;
+    flex: 1 1 14rem;
+    gap: 0.2rem;
+  }
+
+  .quality-copy .hint {
+    font-size: 0.85rem;
   }
 
   .running {

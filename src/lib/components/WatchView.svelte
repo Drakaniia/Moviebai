@@ -70,10 +70,12 @@
         fileName: year ? `${detail.title} (${year})` : detail.title,
         mediaType: "movie",
         tmdbId: detail.id,
+        durationSeconds: detail.runtime ? detail.runtime * 60 : undefined,
       };
     }
     const code = `S${String(selectedSeason).padStart(2, "0")}E${String(selectedEpisode).padStart(2, "0")}`;
     const name = episodes[currentEpisodeIndex]?.name;
+    const runtime = episodes[currentEpisodeIndex]?.runtime ?? detail.runtime;
     return {
       key: `tv-${detail.id}-s${selectedSeason}e${selectedEpisode}`,
       title: `${detail.title} ${code}`,
@@ -82,6 +84,7 @@
       tmdbId: detail.id,
       season: selectedSeason,
       episode: selectedEpisode,
+      durationSeconds: runtime ? runtime * 60 : undefined,
     };
   });
   const hasNextEpisode = $derived(
@@ -349,7 +352,7 @@
 
       {#if providerErrors.length > 0}
         <div class="provider-warnings">
-          {#each providerErrors as err (err.provider)}
+          {#each providerErrors as err}
             <span>{err.provider}: {err.message}</span>
           {/each}
         </div>

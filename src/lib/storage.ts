@@ -1,4 +1,4 @@
-import type { AppSettings, MediaItem, ProviderType, SourceProvider, WatchProgress } from "./types.ts";
+import type { AppSettings, DownloadQualityPref, MediaItem, ProviderType, SourceProvider, WatchProgress } from "./types.ts";
 import { DEFAULT_PROVIDERS } from "./default-providers.ts";
 
 export interface StorageLike {
@@ -13,6 +13,7 @@ const KEYS = {
 } as const;
 
 const MAX_PROGRESS_ITEMS = 30;
+const DOWNLOAD_QUALITIES = new Set<DownloadQualityPref>(["ask", "best", "1080", "720", "480"]);
 
 function getDefaultStorage(): StorageLike | null {
   if (typeof globalThis !== "undefined" && "localStorage" in globalThis) {
@@ -107,6 +108,10 @@ export function loadSettings(
     adblockEnabled: saved.adblockEnabled ?? true,
     showServerPicker: saved.showServerPicker ?? false,
     defaultServerId: saved.defaultServerId?.trim() ?? "builtin-vidfast",
+    defaultDownloadQuality:
+      saved.defaultDownloadQuality && DOWNLOAD_QUALITIES.has(saved.defaultDownloadQuality)
+        ? saved.defaultDownloadQuality
+        : "ask",
     providers: mergeProviders(defaults, savedProviders),
   };
 }

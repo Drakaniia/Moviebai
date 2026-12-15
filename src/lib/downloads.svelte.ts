@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { downloadPercent as percentOf, nextSpeedSample, type SpeedSample } from "#lib/download-stats";
+import { downloadPercent as percentOf, nextSpeedSample, resolveProbe, type SpeedSample } from "#lib/download-stats";
 import type { MediaType } from "#lib/types";
 
 export type DownloadState = "queued" | "downloading" | "converting" | "paused" | "failed" | "complete";
@@ -14,10 +14,11 @@ export interface DownloadItem {
   tmdbId: number;
   season?: number;
   episode?: number;
+  durationSeconds?: number;
 }
 
 export interface DownloadEntry extends DownloadItem {
-  kind: "hls" | "file";
+  kind: "hls" | "dash" | "file";
   url: string;
   audio: string | null;
   quality: string | null;
@@ -36,6 +37,7 @@ export interface DownloadEntry extends DownloadItem {
 export interface MediaStream {
   url: string;
   headers: Record<string, string>;
+  kind?: "hls" | "dash" | "file";
 }
 
 export interface Variant {
@@ -47,7 +49,7 @@ export interface Variant {
 }
 
 interface Probe {
-  kind: "hls" | "file";
+  kind: "hls" | "dash" | "file";
   variants: Variant[];
 }
 
@@ -71,7 +73,7 @@ interface AndroidDownloadBridge {
 
 interface CapturedMedia {
   url: string;
-  kind: "hls" | "file" | "subtitle";
+  kind: "hls" | "dash" | "file" | "subtitle";
   headers: Record<string, string>;
 }
 
@@ -87,12 +89,7 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function downloadSize(bytes: number): string {
-  const mb = bytes / (1024 * 1024);
-  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb.toFixed(1)} MB`;
-}
-
-export { downloadPercent } from "#lib/download-stats";
+export { downloadPercent, downloadSize } from "#lib/download-stats";
 
 class DownloadStore {
   entries = $state<Record<string, DownloadEntry>>({});
@@ -102,6 +99,8 @@ class DownloadStore {
 
   /** Media the player WebView loaded since the current source opened, newest last. */
   captured = $state<CapturedMedia[]>([]);
+  /** True once the player streamed video since the current source opened, captured or not. */
+  playbackSeen = $state(false);
   /** Smoothed bytes per second for each running download. */
   speeds = $state<Record<string, number>>({});
 
@@ -109,11 +108,19 @@ class DownloadStore {
   private loadTask?: Promise<void>;
   private converting = new Set<string>();
 
+  /** Captured streams in probe order: newest HLS playlists, then DASH manifests, then direct files. */
+  get capturedStreams(): MediaStream[] {
+    const pick = (kind: "hls" | "dash" | "file") =>
+      this.captured
+        .filter((media) => media.kind === kind)
+        .reverse()
+        .map(({ url, headers }) => ({ url, headers, kind }));
+    return [...pick("hls"), ...pick("dash"), ...pick("file")];
+  }
+
   /** Best stream to save: the newest HLS playlist, else the newest direct file. */
   get capturedStream(): MediaStream | undefined {
-    const pick = (kind: CapturedMedia["kind"]) => this.captured.findLast((media) => media.kind === kind);
-    const media = pick("hls") ?? pick("file");
-    return media && { url: media.url, headers: media.headers };
+    return this.capturedStreams[0];
   }
 
   get capturedSubtitles(): string[] {
@@ -121,10 +128,15 @@ class DownloadStore {
   }
 
   resetCapture() {
+    // shortcut: dev-only diagnostics for issue #25, remove once capture is confirmed fixed.
+    // Must not read this.captured here: callers run inside an $effect, and a read would make it loop.
+    if (import.meta.env.DEV) console.debug("[capture] reset");
     this.captured = [];
+    this.playbackSeen = false;
   }
 
   private capture(media: CapturedMedia) {
+    if (import.meta.env.DEV) console.debug("[capture]", media.kind, media.url);
     if (this.captured.some((known) => known.url === media.url)) return;
     this.captured = [...this.captured, media].slice(-MAX_CAPTURED);
   }
@@ -145,6 +157,7 @@ class DownloadStore {
         this.notifyAndroid();
       });
       await listen<CapturedMedia>("media-captured", ({ payload }) => this.capture(payload));
+      await listen("media-playing", () => { if (!this.playbackSeen) this.playbackSeen = true; });
       (window as DownloadWindow).__moviebaiCaptured = (media) => this.capture(media);
       (window as DownloadWindow).__moviebaiRemuxed = ({ key, error }) => {
         this.converting.delete(key);
@@ -202,11 +215,16 @@ class DownloadStore {
     return invoke<Probe>("probe_stream", { url: stream.url, headers: stream.headers });
   }
 
+  probeBest(candidates: MediaStream[]) {
+    return resolveProbe(candidates, (stream) => this.probe(stream));
+  }
+
   async start(item: DownloadItem, stream: MediaStream, probe: Probe, variant: Variant, subtitles: string[]) {
     await this.load();
+    const { durationSeconds: _, ...requestItem } = item;
     const entry = await invoke<DownloadEntry>("start_download", {
       request: {
-        ...item,
+        ...requestItem,
         kind: probe.kind,
         url: variant.url,
         audio: variant.audio,

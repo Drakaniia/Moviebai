@@ -3,18 +3,25 @@
   import DownloadStatus from "#lib/components/DownloadStatus.svelte";
   import Menu from "#lib/components/ui/Menu.svelte";
   import Toggle from "#lib/components/ui/Toggle.svelte";
+  import { formatVariantLabel, pickPreferredVariant } from "#lib/download-stats";
   import { downloads, downloadSize, type DownloadItem, type MediaStream, type Variant } from "#lib/downloads.svelte";
+  import { appStore } from "#lib/state.svelte";
   import type { StreamSource } from "#lib/types";
 
-  let { item, source }: { item: DownloadItem; source: StreamSource | null } = $props();
+  let { item, source, duration }: { item: DownloadItem; source: StreamSource | null; duration?: number } = $props();
 
   type Probe = Awaited<ReturnType<typeof downloads.probe>>;
 
+  const UNSUPPORTED = "This server's stream can't be downloaded. Try another server.";
+  const isAndroid = /android/i.test(navigator.userAgent);
   const entry = $derived(downloads.entries[item.key]);
-  // Direct sources are downloadable as-is; embeds need the stream their player requested.
-  const stream = $derived<MediaStream | undefined>(
-    source && source.kind !== "embed" ? { url: source.url, headers: source.headers ?? {} } : downloads.capturedStream,
+  // Direct sources are downloadable as-is; embeds probe captured playlists (newest first, preferring masters).
+  const candidates = $derived<MediaStream[]>(
+    source && source.kind !== "embed"
+      ? [{ url: source.url, headers: source.headers ?? {}, kind: source.kind === "hls" ? "hls" : "file" }]
+      : downloads.capturedStreams,
   );
+  const effectiveDuration = $derived(duration && duration > 0 ? duration : item.durationSeconds);
   const subtitles = $derived([
     ...new Set([
       ...(source?.subtitles ?? []).map((track) => track.url).filter((url) => /^https?:/i.test(url)),
@@ -25,30 +32,45 @@
   let checking = $state(false);
   let message = $state("");
   let choice = $state<{ stream: MediaStream; probe: Probe } | null>(null);
+  let selectedIndex = $state(0);
   let withSubtitles = $state(true);
 
   onMount(() => { void downloads.load(); });
 
   $effect(() => {
     void source?.url;
+    void item.key;
     downloads.resetCapture();
     choice = null;
+    selectedIndex = 0;
     message = "";
   });
 
   async function begin() {
     message = "";
-    if (!stream) {
-      message = "Start playing the video first. Download unlocks once the stream loads.";
+    if (!candidates.length) {
+      message = downloads.playbackSeen
+        ? UNSUPPORTED
+        : "Start playing the video first. Download unlocks once the stream loads.";
       return;
     }
     checking = true;
     try {
-      const probe = await downloads.probe(stream);
-      if (probe.variants.length > 1 || subtitles.length) choice = { stream, probe };
-      else await save(stream, probe, probe.variants[0]);
+      const { stream, probe } = await downloads.probeBest(candidates);
+      const pref = appStore.settings.defaultDownloadQuality ?? "ask";
+      const usable = isAndroid ? probe.variants.filter((v) => !v.audio) : probe.variants;
+      const picked = pickPreferredVariant(usable.length ? usable : probe.variants, pref);
+      const index = Math.max(0, probe.variants.indexOf(picked));
+      const needsChoice = subtitles.length > 0 || (probe.variants.length > 1 && pref === "ask");
+      if (needsChoice) {
+        selectedIndex = index;
+        choice = { stream, probe };
+      } else {
+        await save(stream, probe, probe.variants[index]);
+      }
     } catch (error) {
-      message = String(error);
+      // Every captured stream failed to probe (protected, unknown format): explain and point elsewhere.
+      message = `${String(error)} ${UNSUPPORTED}`;
     } finally {
       checking = false;
     }
@@ -74,20 +96,26 @@
     <DownloadStatus key={item.key} />
   {:else if choice}
     {@const current = choice}
+    {@const activeVariant = current.probe.variants[selectedIndex] ?? current.probe.variants[0]}
     <div class="choice" role="group" aria-label="Download options">
+      {#if current.probe.variants.length > 1}
+        <Menu
+          label="Download quality"
+          selected={String(selectedIndex)}
+          items={current.probe.variants.map((v, i) => ({
+            label: formatVariantLabel(v, effectiveDuration),
+            value: String(i),
+            disabled: isAndroid && Boolean(v.audio),
+            hint: isAndroid && v.audio ? "No audio merge" : undefined,
+          }))}
+          onselect={(value) => (selectedIndex = Number(value))}
+        >{formatVariantLabel(activeVariant, effectiveDuration)}</Menu>
+      {/if}
       {#if subtitles.length}
         <Toggle bind:checked={withSubtitles} label="Save {subtitles.length} subtitle {subtitles.length === 1 ? 'file' : 'files'}" />
       {/if}
-      {#if current.probe.variants.length > 1}
-        <Menu
-          label="Choose download quality"
-          variant="primary"
-          items={current.probe.variants.map((v) => ({ label: v.label, value: v.url + v.label }))}
-          onselect={(value) => save(current.stream, current.probe, current.probe.variants.find((v) => v.url + v.label === value)!)}
-        >Download</Menu>
-      {:else}
-        <button type="button" class="btn btn-primary" onclick={() => save(current.stream, current.probe, current.probe.variants[0])}>Download</button>
-      {/if}      <button type="button" class="btn btn-ghost" onclick={() => (choice = null)}>Cancel</button>
+      <button type="button" class="btn btn-primary" onclick={() => save(current.stream, current.probe, activeVariant)}>Download</button>
+      <button type="button" class="btn btn-ghost" onclick={() => (choice = null)}>Cancel</button>
     </div>
   {:else}
     <button type="button" class="btn btn-primary" disabled={checking || downloads.loading} onclick={begin}>

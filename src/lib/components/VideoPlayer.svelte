@@ -38,6 +38,7 @@
   } = $props();
 
   let videoEl = $state<HTMLVideoElement | null>(null);
+  let videoDuration = $state<number | undefined>(undefined);
   let selectedId = $state("");
   let errorMessage = $state("");
   let hlsLevels = $state<Array<{ index: number; label: string }>>([]);
@@ -114,6 +115,7 @@
     const adblock = appStore.settings.adblockEnabled;
 
     errorMessage = "";
+    videoDuration = undefined;
     cleanupHls();
 
     if (!src || src.kind === "embed" || !el) return;
@@ -336,6 +338,12 @@
           controls
           playsinline
           poster={poster ?? undefined}
+          ondurationchange={() => {
+            videoDuration =
+              videoEl && Number.isFinite(videoEl.duration) && videoEl.duration > 0
+                ? videoEl.duration
+                : undefined;
+          }}
           ontimeupdate={handleTimeUpdate}
           onpause={handlePauseOrEnd}
           onended={() => {
@@ -438,7 +446,7 @@
   {/if}
 
   {#if downloadItem && isTauriRuntime()}
-    <DownloadButton item={downloadItem} source={activeSource} />
+    <DownloadButton item={downloadItem} source={activeSource} duration={videoDuration} />
   {/if}
 </div>
 
