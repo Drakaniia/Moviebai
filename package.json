@@ -13,7 +13,7 @@
     "prepare": "svelte-kit sync || echo ''",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
-    "test": "node --test src/lib/core.test.ts",
+    "test": "node --test \"src/lib/*.test.ts\"",
     "tauri": "tauri",
     "website:dev": "pnpm --filter moviebai-website dev",
     "website:build": "pnpm --filter moviebai-website build",
