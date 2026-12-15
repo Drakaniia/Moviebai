@@ -529,21 +529,41 @@ describe("updater semver", () => {
   });
 });
 
-import { isMsg } from "./watch-party-msg.ts";
+import { cleanName, isMsg, nameHue } from "./watch-party-msg.ts";
 
 describe("watch party isMsg", () => {
   it("accepts valid messages", () => {
     assert.ok(isMsg({ k: "play", t: 12.5 }));
-    assert.ok(isMsg({ k: "sync", href: "/watch/1?s=2", t: 0, playing: false }));
+    assert.ok(isMsg({ k: "sync", href: "/party?room=ABC234&type=tv&id=1", t: 0, playing: false }));
     assert.ok(isMsg({ k: "chat", text: "hi" }));
+    assert.ok(isMsg({ k: "chat", text: "hi", name: "Ana" }));
+    assert.ok(isMsg({ k: "hello", name: "Ana" }));
+    assert.ok(isMsg({ k: "react", emoji: "🔥" }));
+    assert.ok(isMsg({ k: "room", hostId: "h", locked: true, members: [{ id: "h", name: "Host" }] }));
+    assert.ok(isMsg({ k: "history", lines: [{ name: "Ana", text: "yo" }] }));
+    assert.ok(isMsg({ k: "kick" }));
   });
   it("rejects malformed or hostile messages", () => {
     for (const m of [null, "play", { k: "play" }, { k: "seek", t: NaN }, { k: "pause", t: -1 },
       { k: "eval", t: 1 }, { k: "sync", href: "https://x.io", t: 1, playing: true },
       { k: "sync", href: "//x.io", t: 1, playing: true }, { k: "sync", href: "/\\x.io", t: 1, playing: true },
       { k: "sync", href: "/a", t: 1 }, { k: "chat", text: "  " }, { k: "chat", text: 5 },
-      { k: "chat", text: "x".repeat(301) }])
+      { k: "chat", text: "x".repeat(301) }, { k: "sync", href: "/watch?id=1", t: 1, playing: true },
+      { k: "chat", text: "hi", name: "x".repeat(25) }, { k: "hello", name: " " }, { k: "react", emoji: "<b>" },
+      { k: "room", hostId: "h", locked: "no", members: [] }, { k: "room", hostId: "h", locked: false, members: [{ id: "h" }] },
+      { k: "room", hostId: "h", locked: false, members: Array(65).fill({ id: "a", name: "a" }) },
+      { k: "history", lines: [{ name: "a", text: "" }] }, { k: "history", lines: Array(51).fill({ name: "a", text: "b" }) }])
       assert.equal(isMsg(m), false, JSON.stringify(m));
+  });
+});
+
+describe("watch party names", () => {
+  it("cleans display names and gives stable avatar hues", () => {
+    assert.equal(cleanName("  Ana \n  Lee  "), "Ana Lee");
+    assert.equal(cleanName("   "), "");
+    assert.equal(cleanName("x".repeat(40)).length, 24);
+    assert.equal(nameHue("Ana"), nameHue("Ana"));
+    assert.ok(nameHue("Ana") >= 0 && nameHue("Ana") < 360);
   });
 });
 
