@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { goto } from "$app/navigation";
   import { onMount } from "svelte";
   import DownloadSettings from "#lib/components/DownloadSettings.svelte";
   import Menu from "#lib/components/ui/Menu.svelte";
@@ -74,6 +75,11 @@
     }
   }
 
+  function goBack() {
+    if (history.length > 1) history.back();
+    else void goto("/");
+  }
+
   function savePreferences() {
     appStore.updateSettings({
       ...appStore.settings,
@@ -93,6 +99,7 @@
 
 <div class="profile-page">
   <header class="profile-head">
+    <button type="button" class="back-link" onclick={goBack}>← Back</button>
     <h1>Profile</h1>
     <p class="subtitle">Local library and playback preferences stored on this device.</p>
   </header>
@@ -256,6 +263,20 @@
   .profile-head {
     padding-bottom: 1.5rem;
     border-bottom: 1px solid var(--border);
+  }
+
+  .back-link {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    margin-bottom: 0.5rem;
+    font-size: 0.84rem;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+
+  .back-link:hover {
+    color: var(--text);
   }
 
   h1 {
