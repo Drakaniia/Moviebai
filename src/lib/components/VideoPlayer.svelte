@@ -104,6 +104,7 @@
     const el = videoEl;
     const useProxy = appStore.settings.useRustProxy;
     const adblock = appStore.settings.adblockEnabled;
+    const quality = appStore.settings.defaultPlaybackQuality;
 
     errorMessage = "";
     videoDuration = undefined;
@@ -114,7 +115,7 @@
     const attached = attachVideoSource(
       el,
       src,
-      { initialPosition, useProxy, adblock },
+      { initialPosition, useProxy, adblock, quality },
       {
         onLevels: (levels) => {
           hlsLevels = levels;

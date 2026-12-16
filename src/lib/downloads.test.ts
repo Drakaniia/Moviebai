@@ -113,4 +113,13 @@ describe("download stats", () => {
     store.setItem("moviebai.settings.v1", JSON.stringify({ defaultDownloadQuality: "999p" }));
     assert.equal(loadSettings(store).defaultDownloadQuality, "ask");
   });
+
+  it("persists and validates defaultPlaybackQuality in settings", () => {
+    const store = memoryStorage();
+    assert.equal(loadSettings(store).defaultPlaybackQuality, "auto");
+    saveSettings({ ...loadSettings(store), defaultPlaybackQuality: "720" }, store);
+    assert.equal(loadSettings(store).defaultPlaybackQuality, "720");
+    store.setItem("moviebai.settings.v1", JSON.stringify({ defaultPlaybackQuality: "best" }));
+    assert.equal(loadSettings(store).defaultPlaybackQuality, "auto");
+  });
 });

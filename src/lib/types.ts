@@ -113,6 +113,9 @@ export interface WatchProgress {
 
 export type DownloadQualityPref = "ask" | "best" | "1080" | "720" | "480";
 
+/** Highest resolution adaptive streams start at; "auto" lets the player pick freely. */
+export type PlaybackQualityPref = "auto" | "1080" | "720" | "480";
+
 export interface AppSettings {
   tmdbApiKey: string;
   useRustProxy: boolean;
@@ -120,6 +123,7 @@ export interface AppSettings {
   showServerPicker: boolean;
   defaultServerId?: string;
   defaultDownloadQuality?: DownloadQualityPref;
+  defaultPlaybackQuality?: PlaybackQualityPref;
   /** Couch/HTPC mode on desktop: D-pad navigation, fullscreen and larger UI. Always on for Android TV. */
   tvMode?: boolean;
   /** Auto-play the muted YouTube trailer in the home hero. Defaults to on. */

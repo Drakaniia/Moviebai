@@ -7,7 +7,15 @@
   import { isTauriRuntime } from "#lib/proxy";
   import { appStore } from "#lib/state.svelte";
   import { isAndroidTv } from "#lib/tv";
+  import type { PlaybackQualityPref } from "#lib/types";
   import { checkForUpdate, getAppVersion, type UpdateInfo } from "#lib/updater";
+
+  const PLAYBACK_QUALITY_OPTIONS: Array<{ label: string; value: PlaybackQualityPref }> = [
+    { label: "Auto (best for connection)", value: "auto" },
+    { label: "Up to 1080p", value: "1080" },
+    { label: "Up to 720p", value: "720" },
+    { label: "Up to 480p", value: "480" },
+  ];
 
   let useRustProxy = $state(appStore.settings.useRustProxy);
   let adblockEnabled = $state(appStore.settings.adblockEnabled);
@@ -15,6 +23,7 @@
   let defaultServerId = $state(appStore.settings.defaultServerId ?? "builtin-vidfast");
   let tvMode = $state(Boolean(appStore.settings.tvMode));
   let autoplayTrailers = $state(appStore.settings.autoplayTrailers !== false);
+  let playbackQuality = $state<PlaybackQualityPref>(appStore.settings.defaultPlaybackQuality ?? "auto");
   let savedNotice = $state(false);
   let savedTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -88,6 +97,7 @@
       adblockEnabled,
       showServerPicker,
       defaultServerId,
+      defaultPlaybackQuality: playbackQuality,
       tvMode,
       autoplayTrailers,
     });
@@ -152,6 +162,20 @@
             ]}
             onselect={(v) => { defaultServerId = v; savePreferences(); }}
           >{[vidfastProvider, ...otherProviders].find((p) => p?.id === defaultServerId)?.name ?? "Auto (Fastest healthy)"}</Menu>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-copy">
+            <strong>Default Quality</strong>
+            <p class="hint">Highest resolution streams start at. Change it per video from the player toolbar.</p>
+          </div>
+          <Menu
+            label="Default Quality"
+            align="end"
+            selected={playbackQuality}
+            items={PLAYBACK_QUALITY_OPTIONS}
+            onselect={(v) => { playbackQuality = v as PlaybackQualityPref; savePreferences(); }}
+          >{PLAYBACK_QUALITY_OPTIONS.find((o) => o.value === playbackQuality)?.label}</Menu>
         </div>
 
         <div class="setting-row">

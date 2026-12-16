@@ -1,8 +1,9 @@
 import Hls from "hls.js";
 import { isAdUrl } from "#lib/adblock";
+import { pickPreferredVariant } from "#lib/download-stats";
 import { createMoviebaiHlsLoader } from "#lib/hls-loader";
 import { isTauriRuntime } from "#lib/proxy";
-import type { StreamSource } from "#lib/types";
+import type { PlaybackQualityPref, StreamSource } from "#lib/types";
 
 export interface HlsLevelInfo {
   index: number;
@@ -26,6 +27,7 @@ export function attachVideoSource(
     initialPosition: number;
     useProxy: boolean;
     adblock: boolean;
+    quality?: PlaybackQualityPref;
   },
   cb: AttachVideoCallbacks,
 ): AttachedVideo {
@@ -57,6 +59,11 @@ export function attachVideoSource(
             label: lvl.height ? `${lvl.height}p` : `Level ${idx + 1}`,
           })),
         );
+        if (opts.quality && opts.quality !== "auto") {
+          // Levels are bitrate-ascending, so capping at the picked index keeps adaptive switching below it.
+          const variants = data.levels.map((lvl, index) => ({ index, height: lvl.height, bandwidth: lvl.bitrate }));
+          hls.autoLevelCapping = pickPreferredVariant(variants, opts.quality).index;
+        }
         seekToInitial();
       });
       hls.on(Hls.Events.ERROR, (_event, data) => {
