@@ -184,15 +184,21 @@
           <Toggle bare label="Show Server Dropdown" bind:checked={showServerPicker} onchange={savePreferences} />
         </div>
 
-        {#if !isAndroidTv()}
-          <div class="setting-row">
-            <div class="setting-copy">
-              <strong>TV Mode</strong>
+        <div class="setting-row">
+          <div class="setting-copy">
+            <strong>TV Mode</strong>
+            {#if isAndroidTv()}
+              <p class="hint">Always on for Android TV and the TV APK.</p>
+            {:else}
               <p class="hint">Fullscreen, larger UI, and arrow-key / remote navigation. Backspace goes back.</p>
-            </div>
-            <Toggle bare label="TV Mode" bind:checked={tvMode} onchange={savePreferences} />
+            {/if}
           </div>
-        {/if}
+          {#if isAndroidTv()}
+            <Toggle bare label="TV Mode" checked disabled />
+          {:else}
+            <Toggle bare label="TV Mode" bind:checked={tvMode} onchange={savePreferences} />
+          {/if}
+        </div>
 
         <div class="setting-row">
           <div class="setting-copy">

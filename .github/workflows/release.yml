@@ -118,9 +118,24 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: pnpm tauri android build --apk
+        run: |
+          pnpm tauri android build --apk
+          mkdir -p dist-apk
+          cp src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk dist-apk/
 
-      - name: Upload Android APK to release
+      - name: Build signed Android TV APK
+        env:
+          MOVIEBAI_TV_BUILD: "true"
+          VITE_TMDB_API_KEY: ${{ secrets.VITE_TMDB_API_KEY }}
+          ANDROID_KEYSTORE_PATH: /tmp/moviebai-release.keystore
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          pnpm tauri android build --apk
+          cp src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk dist-apk/app-universal-release-tv.apk
+
+      - name: Upload Android APKs to release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ inputs.tag || github.ref_name }}" src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk --clobber
+        run: gh release upload "${{ inputs.tag || github.ref_name }}" dist-apk/*.apk --clobber

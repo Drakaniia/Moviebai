@@ -24,6 +24,8 @@ android {
         targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+        // TV APK: CI builds a second APK with MOVIEBAI_TV_BUILD=true so boxes that report as phones still get the TV UI.
+        buildConfigField("boolean", "TV_BUILD", (System.getenv("MOVIEBAI_TV_BUILD") == "true").toString())
     }
     signingConfigs {
         val ksPath = System.getenv("ANDROID_KEYSTORE_PATH")

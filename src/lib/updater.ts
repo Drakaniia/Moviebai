@@ -1,4 +1,5 @@
 import packageMetadata from "../../package.json" with { type: "json" };
+import { isAndroidTv } from "./tv.ts";
 
 export interface UpdateInfo {
   version: string;
@@ -47,9 +48,10 @@ async function checkGithubRelease(current: string, isAndroid: boolean): Promise<
   const latest = rel.tag_name ?? "";
   if (!latest || compareSemver(latest, current) <= 0) return null;
 
-  const targetUrl = isAndroid
-    ? rel.assets?.find((a) => a.name?.endsWith(".apk"))?.browser_download_url ?? rel.html_url
-    : rel.html_url;
+  const apks = rel.assets?.filter((a) => a.name?.endsWith(".apk")) ?? [];
+  const tvApk = (a: { name?: string }) => Boolean(a.name?.endsWith("-tv.apk"));
+  const apk = apks.find((a) => tvApk(a) === isAndroidTv()) ?? apks[0];
+  const targetUrl = isAndroid ? apk?.browser_download_url ?? rel.html_url : rel.html_url;
   if (!targetUrl) return null;
 
   return {
