@@ -128,15 +128,12 @@ class DownloadStore {
   }
 
   resetCapture() {
-    // shortcut: dev-only diagnostics for issue #25, remove once capture is confirmed fixed.
     // Must not read this.captured here: callers run inside an $effect, and a read would make it loop.
-    if (import.meta.env.DEV) console.debug("[capture] reset");
     this.captured = [];
     this.playbackSeen = false;
   }
 
   private capture(media: CapturedMedia) {
-    if (import.meta.env.DEV) console.debug("[capture]", media.kind, media.url);
     if (this.captured.some((known) => known.url === media.url)) return;
     this.captured = [...this.captured, media].slice(-MAX_CAPTURED);
   }

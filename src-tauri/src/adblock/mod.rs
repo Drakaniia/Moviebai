@@ -206,16 +206,7 @@ pub fn install_webview2_adblock(
                         .GetHeader(&HSTRING::from("Content-Type"), &mut type_ptr)
                         .map(|_| take_pwstr(type_ptr))
                         .unwrap_or_default();
-                    let kind = crate::downloads::capture_kind_from_type(&uri, &content_type);
-                    // shortcut: debug-only diagnostics for issue #25, remove once capture is confirmed fixed.
-                    if cfg!(debug_assertions)
-                        && !["image/", "font/", "text/css", "javascript", "text/html", "json"]
-                            .iter()
-                            .any(|skip| content_type.contains(skip))
-                    {
-                        eprintln!("[capture] response {content_type:?} -> {kind:?} {uri}");
-                    }
-                    if let Some(kind) = kind {
+                    if let Some(kind) = crate::downloads::capture_kind_from_type(&uri, &content_type) {
                         emit_captured_media(&app, &request, &uri, kind);
                     } else if crate::downloads::is_playback_traffic(&uri, &content_type) {
                         let _ = tauri::Emitter::emit(&app, "media-playing", ());
@@ -262,9 +253,6 @@ pub fn install_webview2_adblock(
 
                 // Report playable media so the player can offer a native download.
                 if let Some(kind) = crate::downloads::capture_kind(&uri) {
-                    if cfg!(debug_assertions) {
-                        eprintln!("[capture] request -> {kind} {uri}");
-                    }
                     emit_captured_media(&app, &request, &uri, kind);
                 }
 
