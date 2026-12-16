@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { beforeNavigate, goto } from "$app/navigation";
+  import { afterNavigate, beforeNavigate, goto } from "$app/navigation";
   import { page } from "$app/state";
   import { onDestroy, untrack } from "svelte";
   import PartyPanel from "#lib/components/PartyPanel.svelte";
@@ -16,6 +16,11 @@
   let leaveOpen = $state(false);
   let leaveHref = "/";
   let leaving = false;
+  // Page the room was opened from ("" for a fresh load); set once, later navigations stay in the room.
+  let openedFrom: string | undefined;
+  afterNavigate(({ from }) => {
+    openedFrom ??= from ? from.url.pathname + from.url.search : "";
+  });
 
   // Opened from an invite (or refreshed): join unless already in this room.
   $effect(() => {
@@ -49,7 +54,7 @@
       const next = new URL(to.href);
       next.pathname = "/party";
       next.searchParams.set("room", room);
-      void goto(next.pathname + next.search);
+      void goto(next.pathname + next.search, { replaceState: true });
       return;
     }
     askLeave(to.pathname + to.search + to.hash);
@@ -63,7 +68,9 @@
   function leaveTo(href: string) {
     leaveOpen = false;
     leaving = true;
-    void goto(href);
+    // Never leave the room's history entry behind: Back would land in it and rejoin (#24).
+    if (href === openedFrom) history.back();
+    else void goto(href, { replaceState: true });
   }
 
   async function copyInvite() {
