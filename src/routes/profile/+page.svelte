@@ -14,6 +14,7 @@
   let showServerPicker = $state(appStore.settings.showServerPicker);
   let defaultServerId = $state(appStore.settings.defaultServerId ?? "builtin-vidfast");
   let tvMode = $state(Boolean(appStore.settings.tvMode));
+  let autoplayTrailers = $state(appStore.settings.autoplayTrailers !== false);
   let savedNotice = $state(false);
   let savedTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -88,6 +89,7 @@
       showServerPicker,
       defaultServerId,
       tvMode,
+      autoplayTrailers,
     });
     savedNotice = true;
     clearTimeout(savedTimer);
@@ -191,6 +193,14 @@
             <Toggle bare label="TV Mode" bind:checked={tvMode} onchange={savePreferences} />
           </div>
         {/if}
+
+        <div class="setting-row">
+          <div class="setting-copy">
+            <strong>Autoplay Trailers</strong>
+            <p class="hint">Plays the YouTube trailer muted in the home page banner.</p>
+          </div>
+          <Toggle bare label="Autoplay Trailers" bind:checked={autoplayTrailers} onchange={savePreferences} />
+        </div>
       </div>
     </section>
 

@@ -122,6 +122,8 @@ export interface AppSettings {
   defaultDownloadQuality?: DownloadQualityPref;
   /** Couch/HTPC mode on desktop: D-pad navigation, fullscreen and larger UI. Always on for Android TV. */
   tvMode?: boolean;
+  /** Auto-play the muted YouTube trailer in the home hero. Defaults to on. */
+  autoplayTrailers?: boolean;
   providers: SourceProvider[];
 }
 

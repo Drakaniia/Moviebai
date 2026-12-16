@@ -30,8 +30,9 @@
   });
 
   const activeItem = $derived(activeList[index] ?? null);
+  const autoplayTrailers = $derived(appStore.settings.autoplayTrailers !== false);
   const activeTrailerKey = $derived(
-    activeItem ? (trailerKeys[`${activeItem.mediaType}-${activeItem.id}`] ?? null) : null,
+    activeItem && autoplayTrailers ? (trailerKeys[`${activeItem.mediaType}-${activeItem.id}`] ?? null) : null,
   );
 
   $effect(() => trailer.listen());
@@ -81,7 +82,7 @@
       lastApiKey = key;
       trailerKeys = {};
     }
-    if (!key.trim() || list.length === 0) return;
+    if (!key.trim() || list.length === 0 || !autoplayTrailers) return;
 
     const known = untrack(() => trailerKeys);
     const missing = list.filter(

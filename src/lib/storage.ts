@@ -113,6 +113,7 @@ export function loadSettings(
         ? saved.defaultDownloadQuality
         : "ask",
     tvMode: saved.tvMode === true,
+    autoplayTrailers: saved.autoplayTrailers !== false,
     providers: mergeProviders(defaults, savedProviders),
   };
 }

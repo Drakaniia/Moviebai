@@ -59,6 +59,9 @@ describe("storage", () => {
     saveSettings({ tmdbApiKey: "abc", useRustProxy: true, adblockEnabled: true, showServerPicker: false, defaultServerId: "builtin-vidlink", providers: [] }, store);
     assert.equal(loadSettings(store).tmdbApiKey, "abc");
     assert.equal(loadSettings(store).defaultServerId, "builtin-vidlink");
+    assert.equal(loadSettings(store).autoplayTrailers, true);
+    saveSettings({ ...loadSettings(store), autoplayTrailers: false }, store);
+    assert.equal(loadSettings(store).autoplayTrailers, false);
 
     const item = {
       id: 1,
