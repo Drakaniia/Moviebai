@@ -70,7 +70,7 @@ class MainActivity : TauriActivity() {
         applySystemBars(false)
         syncFullscreenBackEnabled()
         appWebView?.evaluateJavascript(
-          "if (document.fullscreenElement) { document.exitFullscreen().catch(function(){}); } document.body.classList.remove('is-video-fullscreen');",
+          "if (document.fullscreenElement) { document.exitFullscreen().catch(function(){}); } document.body.classList.remove('is-video-fullscreen'); window.dispatchEvent(new Event('moviebai:exit-fullscreen'));",
           null
         )
         return

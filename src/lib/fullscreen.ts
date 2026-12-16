@@ -35,8 +35,12 @@ export function isLandscapeOrientation(): boolean {
   );
 }
 
-export function landscapeFullscreen(node: HTMLElement, active = true) {
-  let enabled = active;
+const EXIT_EVENT = "moviebai:exit-fullscreen";
+
+/** `tv`: TV mode fills the screen as soon as playback starts, in any orientation. */
+export function landscapeFullscreen(node: HTMLElement, opts: { active: boolean; tv: boolean }) {
+  let enabled = opts.active;
+  let tv = opts.tv;
   let delayedTimer: ReturnType<typeof setTimeout> | undefined;
 
   const setImmersive = (on: boolean) => {
@@ -46,19 +50,33 @@ export function landscapeFullscreen(node: HTMLElement, active = true) {
   };
 
   const apply = () => {
-    // Android TV reports an Android UA but is never a phone; keep its toolbar reachable by D-pad.
-    const shouldFullscreen = enabled && !isAndroidTv() && isMobilePhoneDevice() && isLandscapeOrientation();
+    // Android TV reports an Android UA but is never a phone, so only TV mode fills its screen.
+    const phoneLandscape = !isAndroidTv() && isMobilePhoneDevice() && isLandscapeOrientation();
+    const shouldFullscreen = enabled && (tv || phoneLandscape);
     node.classList.toggle("is-landscape-fs", shouldFullscreen);
     document.body.classList.toggle("is-video-fullscreen", shouldFullscreen);
+    // Immersive also arms Android Back to leave fullscreen (MainActivity.fullscreenBackCallback).
     setImmersive(shouldFullscreen);
 
-    if (shouldFullscreen) {
+    // TV windows are already fullscreen; element fullscreen would only hide the toolbar for good.
+    if (shouldFullscreen && !tv) {
       if (!document.fullscreenElement && typeof node.requestFullscreen === "function") {
         node.requestFullscreen().catch(() => {});
       }
     } else if (document.fullscreenElement === node && typeof document.exitFullscreen === "function") {
       document.exitFullscreen().catch(() => {});
     }
+  };
+
+  // TV mode: Escape (desktop) or Android Back (MainActivity dispatches EXIT_EVENT) leaves the stage
+  // until the next source, so episodes and the toolbar are reachable.
+  const exitTv = () => {
+    if (!tv || !node.classList.contains("is-landscape-fs")) return;
+    enabled = false;
+    apply();
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape") exitTv();
   };
 
   const scheduleApply = () => {
@@ -74,12 +92,15 @@ export function landscapeFullscreen(node: HTMLElement, active = true) {
   screenOrientation?.addEventListener("change", scheduleApply);
   window.addEventListener("orientationchange", scheduleApply);
   window.addEventListener("resize", apply);
+  window.addEventListener("keydown", onKey);
+  window.addEventListener(EXIT_EVENT, exitTv);
 
   apply();
 
   return {
-    update(nextActive = true) {
-      enabled = nextActive;
+    update(next: { active: boolean; tv: boolean }) {
+      enabled = next.active;
+      tv = next.tv;
       apply();
     },
     destroy() {
@@ -88,6 +109,8 @@ export function landscapeFullscreen(node: HTMLElement, active = true) {
       screenOrientation?.removeEventListener("change", scheduleApply);
       window.removeEventListener("orientationchange", scheduleApply);
       window.removeEventListener("resize", apply);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener(EXIT_EVENT, exitTv);
       node.classList.remove("is-landscape-fs");
       document.body.classList.remove("is-video-fullscreen");
       setImmersive(false);

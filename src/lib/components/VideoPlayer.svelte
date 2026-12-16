@@ -236,7 +236,7 @@
 </script>
 
 <div class="player-shell">
-  <div class="stage" use:landscapeFullscreen={Boolean(activeSource)}>
+  <div class="stage" use:landscapeFullscreen={{ active: Boolean(activeSource), tv: appStore.tvMode }}>
     {#if poster}
       <img class="stage-poster" src={poster} alt="" width="1280" height="720" aria-hidden="true" />
     {/if}

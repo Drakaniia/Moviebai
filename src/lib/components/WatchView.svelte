@@ -282,7 +282,7 @@
       </div>
 
       {#if showTrailer && detail.trailerKey}
-        <div class="trailer-wrap" use:landscapeFullscreen={true}>
+        <div class="trailer-wrap" use:landscapeFullscreen={{ active: true, tv: appStore.tvMode }}>
           <iframe
             src="https://www.youtube-nocookie.com/embed/{detail.trailerKey}?autoplay=1&rel=0&modestbranding=1&iv_load_policy=3"
             title="{detail.title} Trailer"
