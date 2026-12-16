@@ -1,6 +1,7 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import Menu from "#lib/components/ui/Menu.svelte";
+  import Toggle from "#lib/components/ui/Toggle.svelte";
   import { watchParty } from "#lib/watch-party.svelte";
   import type { StreamSource, SubtitleTrack } from "#lib/types";
 
@@ -12,6 +13,7 @@
     currentLevel,
     allSubtitles,
     activeSubIndex,
+    showSubtitles,
     hasNextEpisode,
     onSelectSource,
     onSelectQuality,
@@ -26,6 +28,7 @@
     currentLevel: number;
     allSubtitles: SubtitleTrack[];
     activeSubIndex: number;
+    showSubtitles: boolean;
     hasNextEpisode: boolean;
     onSelectSource: (id: string) => void;
     onSelectQuality: (level: number) => void;
@@ -35,6 +38,17 @@
   } = $props();
 
   let joinCode = $state("");
+  let fileInput = $state<HTMLInputElement>();
+  let lastSub = 0;
+
+  function toggleSubtitles() {
+    if (activeSubIndex >= 0) {
+      lastSub = activeSubIndex;
+      onSelectSubtitle(-1);
+    } else {
+      onSelectSubtitle(lastSub < allSubtitles.length ? lastSub : 0);
+    }
+  }
 
   function hostParty() {
     watchParty.host();
@@ -73,19 +87,19 @@
       >{currentLevel === -1 ? "Auto" : (hlsLevels.find((l) => l.index === currentLevel)?.label ?? "Quality")}</Menu>
     {/if}
 
-    {#if activeSource && activeSource.kind !== "embed"}
+    {#if activeSource && showSubtitles}
+      <Toggle label="CC" checked={activeSubIndex >= 0} disabled={!allSubtitles.length} onchange={toggleSubtitles} />
       <Menu
-        label="Subtitles"
+        label="Subtitle language"
         size="sm"
         selected={String(activeSubIndex)}
-        items={[{ label: "Off", value: "-1" }, ...allSubtitles.map((sub, idx) => ({ label: sub.label, value: String(idx) }))]}
-        onselect={(v) => onSelectSubtitle(Number(v))}
-      >CC: {activeSubIndex < 0 ? "Off" : (allSubtitles[activeSubIndex]?.label ?? "On")}</Menu>
-
-      <label class="file-btn">
-        + .SRT/.VTT
-        <input type="file" accept=".srt,.vtt,text/vtt" onchange={onSubtitleFile} hidden />
-      </label>
+        items={[
+          ...allSubtitles.map((sub, idx) => ({ label: sub.label, value: String(idx) })),
+          { label: "Load .srt / .vtt file…", value: "file" },
+        ]}
+        onselect={(v) => (v === "file" ? fileInput?.click() : onSelectSubtitle(Number(v)))}
+      >{allSubtitles[activeSubIndex]?.label ?? "Subtitles"}</Menu>
+      <input bind:this={fileInput} type="file" accept=".srt,.vtt,text/vtt" onchange={onSubtitleFile} hidden />
     {/if}
 
     {#if activeSource && !watchParty.role}
@@ -128,20 +142,6 @@
     gap: 0.5rem;
   }
 
-  .file-btn {
-    display: inline-flex;
-    align-items: center;
-    padding: 0.4rem 0.72rem;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border);
-    background: var(--bg-card);
-    font-size: 0.8rem;
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  .file-btn:hover { border-color: var(--border-strong); }
-
   .party {
     display: flex;
     align-items: center;
@@ -168,6 +168,6 @@
   @media (max-width: 640px) {
     .toolbar { padding: 0.75rem; gap: 0.65rem; }
     .controls-right { width: 100%; gap: 0.45rem; }
-    .file-btn, .next-btn { min-height: 44px; }
+    .next-btn { min-height: 44px; }
   }
 </style>

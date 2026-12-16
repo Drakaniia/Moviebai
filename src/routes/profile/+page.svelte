@@ -18,7 +18,7 @@
     { label: "Up to 480p", value: "480" },
   ];
   const SUBTITLE_LANGUAGE_OPTIONS = [
-    { label: "Off", value: "" },
+    { label: "Off", value: "off" },
     ...SUBTITLE_LANGUAGES.map((l) => ({ label: l.name, value: l.code })),
   ];
 
@@ -29,7 +29,8 @@
   let tvMode = $state(Boolean(appStore.settings.tvMode));
   let autoplayTrailers = $state(appStore.settings.autoplayTrailers !== false);
   let playbackQuality = $state<PlaybackQualityPref>(appStore.settings.defaultPlaybackQuality ?? "auto");
-  let subtitleLanguage = $state(appStore.settings.subtitleLanguage ?? "");
+  let subtitleLanguage = $state(appStore.settings.subtitleLanguage ?? "eng");
+  let showSubtitleControls = $state(appStore.settings.showSubtitleControls !== false);
   let savedNotice = $state(false);
   let savedTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -105,6 +106,7 @@
       defaultServerId,
       defaultPlaybackQuality: playbackQuality,
       subtitleLanguage,
+      showSubtitleControls,
       tvMode,
       autoplayTrailers,
     });
@@ -197,6 +199,14 @@
             items={SUBTITLE_LANGUAGE_OPTIONS}
             onselect={(v) => { subtitleLanguage = v; savePreferences(); }}
           >{SUBTITLE_LANGUAGE_OPTIONS.find((o) => o.value === subtitleLanguage)?.label}</Menu>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-copy">
+            <strong>Subtitle Controls in Player</strong>
+            <p class="hint">Shows the CC toggle and subtitle dropdown under the player.</p>
+          </div>
+          <Toggle bare label="Subtitle Controls in Player" bind:checked={showSubtitleControls} onchange={savePreferences} />
         </div>
 
         <div class="setting-row">

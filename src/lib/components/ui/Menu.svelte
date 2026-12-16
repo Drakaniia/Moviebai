@@ -147,6 +147,23 @@
     .item:hover:not([aria-disabled="true"]) { background: var(--fill); }
   }
 
+  /* Phones: open centered so a list anchored near a screen edge can't spill off it. */
+  @media (max-width: 640px) {
+    .list.start, .list.end {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      width: min(20rem, calc(100vw - 2rem));
+      min-width: 0;
+      height: fit-content;
+      max-height: 70dvh;
+      margin: auto;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      transform-origin: center;
+    }
+  }
+
   @keyframes pop {
     from { opacity: 0; transform: scale(0.95); }
   }

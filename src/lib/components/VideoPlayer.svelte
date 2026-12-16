@@ -23,7 +23,6 @@
   import { watchParty } from "#lib/watch-party.svelte";
   import PartyOverlay from "./PartyOverlay.svelte";
   import SubtitleOverlay from "./SubtitleOverlay.svelte";
-  import SubtitleSync from "./SubtitleSync.svelte";
 
   let {
     sources = [],
@@ -385,16 +384,6 @@
   {#if subError}
     <div class="notice warn">{subError}</div>
   {/if}
-  {#if activeSource?.kind === "embed" && embedCues.length}
-    <SubtitleSync
-      state={clockState}
-      onNudge={(seconds) => {
-        embedClock.nudge(seconds);
-        clockState = embedClock.snapshot(performance.now());
-      }}
-      onToggle={() => embedClock.toggleManual(performance.now())}
-    />
-  {/if}
 
   {#if !offline && hasToolbarControls}
     <PlayerToolbar
@@ -405,6 +394,7 @@
       {currentLevel}
       {allSubtitles}
       {activeSubIndex}
+      showSubtitles={appStore.settings.showSubtitleControls !== false}
       {hasNextEpisode}
       onSelectSource={(id) => { selectedId = id; errorMessage = ""; }}
       onSelectQuality={setQuality}

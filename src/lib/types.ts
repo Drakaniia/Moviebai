@@ -126,8 +126,10 @@ export interface AppSettings {
   defaultServerId?: string;
   defaultDownloadQuality?: DownloadQualityPref;
   defaultPlaybackQuality?: PlaybackQualityPref;
-  /** OpenSubtitles language code auto-loaded on playback; "" turns auto-load off. */
+  /** OpenSubtitles language code auto-loaded on playback; "off" turns auto-load off. */
   subtitleLanguage?: string;
+  /** Show the CC toggle and subtitle dropdown under the player. Defaults to on. */
+  showSubtitleControls?: boolean;
   /** Couch/HTPC mode on desktop: D-pad navigation, fullscreen and larger UI. Always on for Android TV. */
   tvMode?: boolean;
   /** Auto-play the muted YouTube trailer in the home hero. Defaults to on. */

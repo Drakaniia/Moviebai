@@ -117,10 +117,12 @@ export function loadSettings(
       saved.defaultPlaybackQuality && PLAYBACK_QUALITIES.has(saved.defaultPlaybackQuality)
         ? saved.defaultPlaybackQuality
         : "auto",
+    // 0.8.0 saved "" for off/unset; it now means English, and off is "off".
     subtitleLanguage:
       typeof saved.subtitleLanguage === "string" && /^[a-z]{3}$/.test(saved.subtitleLanguage)
         ? saved.subtitleLanguage
-        : "",
+        : "eng",
+    showSubtitleControls: saved.showSubtitleControls !== false,
     tvMode: saved.tvMode === true,
     autoplayTrailers: saved.autoplayTrailers !== false,
     providers: mergeProviders(defaults, savedProviders),

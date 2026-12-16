@@ -53,15 +53,4 @@ test("EmbedClock extrapolates between embed reports and stops on pause", () => {
   assert.ok(clock.now(60_000) < 105, "stale reports must not run away");
   clock.observe(101, 3000); // same position after 2s: paused
   assert.equal(clock.now(4000), 101);
-  clock.nudge(-0.5);
-  assert.equal(clock.snapshot(4000).time, 100.5);
-});
-
-test("EmbedClock runs as a manual clock for silent embeds", () => {
-  const clock = new EmbedClock();
-  clock.toggleManual(0);
-  assert.equal(clock.now(10_000), 10);
-  clock.toggleManual(10_000);
-  assert.equal(clock.now(20_000), 10);
-  assert.equal(clock.snapshot(20_000).synced, false);
 });

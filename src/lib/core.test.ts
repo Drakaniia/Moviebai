@@ -62,6 +62,12 @@ describe("storage", () => {
     assert.equal(loadSettings(store).autoplayTrailers, true);
     saveSettings({ ...loadSettings(store), autoplayTrailers: false }, store);
     assert.equal(loadSettings(store).autoplayTrailers, false);
+    // 0.8.0 stored "" for off/unset: now English; an explicit "off" sticks.
+    saveSettings({ ...loadSettings(store), subtitleLanguage: "" }, store);
+    assert.equal(loadSettings(store).subtitleLanguage, "eng");
+    saveSettings({ ...loadSettings(store), subtitleLanguage: "off" }, store);
+    assert.equal(loadSettings(store).subtitleLanguage, "off");
+    assert.equal(loadSettings(store).showSubtitleControls, true);
 
     const item = {
       id: 1,
