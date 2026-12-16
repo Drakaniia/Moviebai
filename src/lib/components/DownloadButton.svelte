@@ -8,7 +8,12 @@
   import { appStore } from "#lib/state.svelte";
   import type { StreamSource } from "#lib/types";
 
-  let { item, source, duration }: { item: DownloadItem; source: StreamSource | null; duration?: number } = $props();
+  let {
+    item,
+    source,
+    duration,
+    onlineSubtitle = null,
+  }: { item: DownloadItem; source: StreamSource | null; duration?: number; onlineSubtitle?: string | null } = $props();
 
   type Probe = Awaited<ReturnType<typeof downloads.probe>>;
 
@@ -26,6 +31,7 @@
     ...new Set([
       ...(source?.subtitles ?? []).map((track) => track.url).filter((url) => /^https?:/i.test(url)),
       ...downloads.capturedSubtitles,
+      ...(onlineSubtitle ? [onlineSubtitle] : []),
     ]),
   ]);
 

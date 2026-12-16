@@ -10,6 +10,7 @@
   import { appStore } from "#lib/state.svelte";
   import { fetchMediaDetail, fetchSeasonEpisodes, tmdbImage } from "#lib/tmdb";
   import { buildDownloadItem, loadOrderedStreams } from "#lib/watch-helpers";
+  import type { OnlineSubtitleQuery } from "#lib/subtitles";
   import type { Episode, MediaDetail, MediaType, StreamSource } from "#lib/types";
 
   const mediaType = $derived<MediaType>(
@@ -59,6 +60,11 @@
   );
   const downloadItem = $derived(
     buildDownloadItem(detail, mediaId, selectedSeason, selectedEpisode, episodes, currentEpisodeIndex),
+  );
+  const subtitleQuery = $derived<OnlineSubtitleQuery | null>(
+    detail?.imdbId
+      ? { imdbId: detail.imdbId, mediaType: detail.mediaType, season: selectedSeason, episode: selectedEpisode }
+      : null,
   );
   const hasNextEpisode = $derived(
     mediaType === "tv" &&
@@ -300,6 +306,7 @@
             loadingSources={loadingStreams}
             {hasNextEpisode}
             {downloadItem}
+            {subtitleQuery}
             onProgress={recordProgress}
             onNextEpisode={playNextEpisode}
           />

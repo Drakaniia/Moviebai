@@ -323,12 +323,18 @@ async fn fetch_file(
     Ok((vec![path], ext))
 }
 
+/// Sniffs the body, since subtitle URLs (e.g. OpenSubtitles downloads) often carry no extension.
+fn subtitle_ext(data: &[u8]) -> &'static str {
+    let body = data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(data);
+    if body.trim_ascii_start().starts_with(b"WEBVTT") { "vtt" } else { "srt" }
+}
+
 async fn fetch_subtitles(urls: &[String], headers: &HeaderMap, staging: &Path) -> Vec<(PathBuf, &'static str)> {
     let mut saved = Vec::new();
     for (index, url) in urls.iter().enumerate() {
         // Subtitles are optional extras; a failed one must not fail the video.
         let Ok(data) = get_bytes(url, headers, MAX_SUBTITLE_BYTES).await else { continue };
-        let ext = if Url::parse(url).is_ok_and(|u| u.path().to_ascii_lowercase().ends_with(".srt")) { "srt" } else { "vtt" };
+        let ext = subtitle_ext(&data);
         let path = staging.join(format!("sub{index}.{ext}"));
         if fs::write(&path, data).await.is_ok() {
             saved.push((path, ext));
@@ -385,6 +391,12 @@ pub async fn run(app: &AppHandle, key: &str) -> Result<(), String> {
 mod tests {
     use super::super::files::remux;
     use super::*;
+
+    #[test]
+    fn subtitle_ext_sniffs_body() {
+        assert_eq!(subtitle_ext(b"1\n00:00:01,000 --> 00:00:02,000\nHi\n"), "srt");
+        assert_eq!(subtitle_ext(b"\xef\xbb\xbf WEBVTT\n\n"), "vtt");
+    }
 
     /// Network + ffmpeg check against a public HLS stream: `cargo test -- --ignored real_hls`.
     #[test]

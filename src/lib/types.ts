@@ -60,6 +60,8 @@ export interface SubtitleTrack {
   label: string;
   lang: string;
   url: string;
+  /** Fetched by Moviebai from OpenSubtitles rather than supplied by the stream server. */
+  online?: boolean;
 }
 
 export interface StreamSource {
@@ -124,6 +126,8 @@ export interface AppSettings {
   defaultServerId?: string;
   defaultDownloadQuality?: DownloadQualityPref;
   defaultPlaybackQuality?: PlaybackQualityPref;
+  /** OpenSubtitles language code auto-loaded on playback; "" turns auto-load off. */
+  subtitleLanguage?: string;
   /** Couch/HTPC mode on desktop: D-pad navigation, fullscreen and larger UI. Always on for Android TV. */
   tvMode?: boolean;
   /** Auto-play the muted YouTube trailer in the home hero. Defaults to on. */

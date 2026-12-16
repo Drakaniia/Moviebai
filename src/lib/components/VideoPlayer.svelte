@@ -7,12 +7,23 @@
   import { parseEmbedProgress } from "#lib/providers";
   import { isTauriRuntime } from "#lib/proxy";
   import { appStore } from "#lib/state.svelte";
-  import { fileToSubtitleTrack, loadSubtitleBlobUrl } from "#lib/subtitles";
+  import { EmbedClock } from "#lib/embed-clock";
+  import {
+    fetchOnlineSubtitles,
+    fileToSubtitleTrack,
+    loadSubtitleVtt,
+    parseVttCues,
+    vttBlobUrl,
+    type OnlineSubtitleQuery,
+    type SubtitleCue,
+  } from "#lib/subtitles";
   import { isAndroidTv, remoteKeys } from "#lib/tv";
   import type { StreamSource, SubtitleTrack } from "#lib/types";
   import { attachVideoSource, type HlsLevelInfo } from "#lib/video-attach";
   import { watchParty } from "#lib/watch-party.svelte";
   import PartyOverlay from "./PartyOverlay.svelte";
+  import SubtitleOverlay from "./SubtitleOverlay.svelte";
+  import SubtitleSync from "./SubtitleSync.svelte";
 
   let {
     sources = [],
@@ -22,6 +33,7 @@
     hasNextEpisode = false,
     downloadItem,
     offline = false,
+    subtitleQuery = null,
     onProgress,
     onNextEpisode,
   }: {
@@ -32,6 +44,7 @@
     hasNextEpisode?: boolean;
     downloadItem?: DownloadItem;
     offline?: boolean;
+    subtitleQuery?: OnlineSubtitleQuery | null;
     onProgress?: (position: number, duration: number) => void;
     onNextEpisode?: () => void;
   } = $props();
@@ -43,10 +56,14 @@
   let hlsLevels = $state<HlsLevelInfo[]>([]);
   let currentLevel = $state(-1);
 
+  let onlineSubtitles = $state<SubtitleTrack[]>([]);
   let extraSubtitles = $state<SubtitleTrack[]>([]);
   let activeSubIndex = $state(-1);
   let resolvedSubUrl = $state<string | null>(null);
   let subError = $state("");
+  let embedCues = $state<SubtitleCue[]>([]);
+  const embedClock = new EmbedClock();
+  let clockState = $state(embedClock.snapshot(0));
 
   let hlsInstance: Hls | null = null;
   let lastSavedTime = 0;
@@ -58,8 +75,15 @@
   );
   const allSubtitles = $derived([
     ...(activeSource?.subtitles ?? []),
+    ...onlineSubtitles,
     ...extraSubtitles,
   ]);
+  // Saved with downloads: the online track being watched, else the best preferred-language match.
+  const onlineSubtitle = $derived.by(() => {
+    const picked = allSubtitles[activeSubIndex];
+    if (picked?.online) return picked.url;
+    return onlineSubtitles.find((t) => t.lang === appStore.settings.subtitleLanguage)?.url ?? null;
+  });
   const hasOtherServer = $derived(allSources.length > 1);
   const showServerPicker = $derived(appStore.settings.showServerPicker && hasOtherServer);
   const hasToolbarControls = $derived(
@@ -146,7 +170,8 @@
 
   $effect(() => {
     const src = activeSource;
-    if (!src || src.kind !== "embed" || !onProgress) return;
+    embedClock.reset();
+    if (!src || src.kind !== "embed") return;
     let expectedOrigin = "";
     try {
       expectedOrigin = new URL(src.url).origin;
@@ -157,8 +182,9 @@
       if (event.origin !== expectedOrigin) return;
       const parsed = parseEmbedProgress(event.data);
       if (!parsed) return;
+      embedClock.observe(parsed.position, performance.now());
       const now = Date.now();
-      if (now - lastSavedTime < 5000) return;
+      if (!onProgress || now - lastSavedTime < 5000) return;
       lastSavedTime = now;
       onProgress(parsed.position, parsed.duration);
     };
@@ -172,15 +198,24 @@
     const useProxy = appStore.settings.useRustProxy;
     const headers = activeSource?.headers;
 
+    const embed = activeSource?.kind === "embed";
+
     subError = "";
     resolvedSubUrl = null;
+    embedCues = [];
     if (idx < 0 || idx >= tracks.length) return;
 
     let cancelled = false;
-    loadSubtitleBlobUrl(tracks[idx], useProxy, headers)
-      .then((blobUrl) => {
+    loadSubtitleVtt(tracks[idx], useProxy, tracks[idx].online ? undefined : headers)
+      .then((vtt) => {
         if (cancelled) return;
-        if (!tracks[idx].url.startsWith("blob:")) pendingBlobUrls.push(blobUrl);
+        if (embed) {
+          embedCues = parseVttCues(vtt);
+          if (!embedCues.length) subError = "This subtitle file has no readable lines. Pick another one.";
+          return;
+        }
+        const blobUrl = vttBlobUrl(vtt);
+        pendingBlobUrls.push(blobUrl);
         resolvedSubUrl = blobUrl;
       })
       .catch((err) => {
@@ -191,6 +226,38 @@
     return () => {
       cancelled = true;
     };
+  });
+
+  $effect(() => {
+    const query = offline ? null : subtitleQuery;
+    const preferred = appStore.settings.subtitleLanguage ?? "";
+    const useProxy = appStore.settings.useRustProxy;
+    onlineSubtitles = [];
+    if (!query) return;
+    let cancelled = false;
+    fetchOnlineSubtitles(query, preferred, useProxy)
+      .then((tracks) => {
+        if (cancelled) return;
+        onlineSubtitles = tracks;
+        // Auto-load only when nothing is picked yet; online tracks sit right after the server's.
+        if (preferred && activeSubIndex < 0 && tracks[0]?.lang === preferred) {
+          activeSubIndex = activeSource?.subtitles?.length ?? 0;
+        }
+      })
+      .catch(() => {
+        // Online subtitles are an extra; server and local tracks still work without them.
+      });
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  $effect(() => {
+    if (activeSource?.kind !== "embed" || !embedCues.length) return;
+    const tick = () => (clockState = embedClock.snapshot(performance.now()));
+    tick();
+    const timer = setInterval(tick, 200);
+    return () => clearInterval(timer);
   });
 
   $effect(() => () => {
@@ -226,7 +293,7 @@
       const track = await fileToSubtitleTrack(file);
       pendingBlobUrls.push(track.url);
       extraSubtitles = [...extraSubtitles, track];
-      activeSubIndex = (activeSource?.subtitles?.length ?? 0) + extraSubtitles.length - 1;
+      activeSubIndex = allSubtitles.length - 1;
       subError = "";
     } catch {
       subError = "Failed to read subtitle file.";
@@ -299,6 +366,9 @@
         {/if}
       </div>
     {/if}
+    {#if activeSource?.kind === "embed" && embedCues.length}
+      <SubtitleOverlay cues={embedCues} time={clockState.time} />
+    {/if}
     {#if watchParty.role}
       <PartyOverlay />
     {/if}
@@ -314,6 +384,16 @@
   {/if}
   {#if subError}
     <div class="notice warn">{subError}</div>
+  {/if}
+  {#if activeSource?.kind === "embed" && embedCues.length}
+    <SubtitleSync
+      state={clockState}
+      onNudge={(seconds) => {
+        embedClock.nudge(seconds);
+        clockState = embedClock.snapshot(performance.now());
+      }}
+      onToggle={() => embedClock.toggleManual(performance.now())}
+    />
   {/if}
 
   {#if !offline && hasToolbarControls}
@@ -335,7 +415,7 @@
   {/if}
 
   {#if downloadItem && isTauriRuntime() && !isAndroidTv()}
-    <DownloadButton item={downloadItem} source={activeSource} duration={videoDuration} />
+    <DownloadButton item={downloadItem} source={activeSource} duration={videoDuration} {onlineSubtitle} />
   {/if}
 </div>
 

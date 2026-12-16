@@ -117,6 +117,10 @@ export function loadSettings(
       saved.defaultPlaybackQuality && PLAYBACK_QUALITIES.has(saved.defaultPlaybackQuality)
         ? saved.defaultPlaybackQuality
         : "auto",
+    subtitleLanguage:
+      typeof saved.subtitleLanguage === "string" && /^[a-z]{3}$/.test(saved.subtitleLanguage)
+        ? saved.subtitleLanguage
+        : "",
     tvMode: saved.tvMode === true,
     autoplayTrailers: saved.autoplayTrailers !== false,
     providers: mergeProviders(defaults, savedProviders),

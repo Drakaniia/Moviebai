@@ -5,6 +5,7 @@
   import Menu from "#lib/components/ui/Menu.svelte";
   import Toggle from "#lib/components/ui/Toggle.svelte";
   import { isTauriRuntime } from "#lib/proxy";
+  import { SUBTITLE_LANGUAGES } from "#lib/subtitles";
   import { appStore } from "#lib/state.svelte";
   import { isAndroidTv } from "#lib/tv";
   import type { PlaybackQualityPref } from "#lib/types";
@@ -16,6 +17,10 @@
     { label: "Up to 720p", value: "720" },
     { label: "Up to 480p", value: "480" },
   ];
+  const SUBTITLE_LANGUAGE_OPTIONS = [
+    { label: "Off", value: "" },
+    ...SUBTITLE_LANGUAGES.map((l) => ({ label: l.name, value: l.code })),
+  ];
 
   let useRustProxy = $state(appStore.settings.useRustProxy);
   let adblockEnabled = $state(appStore.settings.adblockEnabled);
@@ -24,6 +29,7 @@
   let tvMode = $state(Boolean(appStore.settings.tvMode));
   let autoplayTrailers = $state(appStore.settings.autoplayTrailers !== false);
   let playbackQuality = $state<PlaybackQualityPref>(appStore.settings.defaultPlaybackQuality ?? "auto");
+  let subtitleLanguage = $state(appStore.settings.subtitleLanguage ?? "");
   let savedNotice = $state(false);
   let savedTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -98,6 +104,7 @@
       showServerPicker,
       defaultServerId,
       defaultPlaybackQuality: playbackQuality,
+      subtitleLanguage,
       tvMode,
       autoplayTrailers,
     });
@@ -176,6 +183,20 @@
             items={PLAYBACK_QUALITY_OPTIONS}
             onselect={(v) => { playbackQuality = v as PlaybackQualityPref; savePreferences(); }}
           >{PLAYBACK_QUALITY_OPTIONS.find((o) => o.value === playbackQuality)?.label}</Menu>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-copy">
+            <strong>Subtitle Language</strong>
+            <p class="hint">Loads subtitles from OpenSubtitles automatically. Other languages stay in the player's CC menu.</p>
+          </div>
+          <Menu
+            label="Subtitle Language"
+            align="end"
+            selected={subtitleLanguage}
+            items={SUBTITLE_LANGUAGE_OPTIONS}
+            onselect={(v) => { subtitleLanguage = v; savePreferences(); }}
+          >{SUBTITLE_LANGUAGE_OPTIONS.find((o) => o.value === subtitleLanguage)?.label}</Menu>
         </div>
 
         <div class="setting-row">
