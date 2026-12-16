@@ -350,7 +350,8 @@ body.is-video-fullscreen .of-site-header,
 body.is-video-fullscreen .mobile-tabs,
 body.is-video-fullscreen .of-scroll-top,
 body.is-video-fullscreen .footer-custom,
-body.is-video-fullscreen .update-toast {
+body.is-video-fullscreen .update-toast,
+body.is-video-fullscreen .tv-rail {
   display: none !important;
 }
 
@@ -384,6 +385,21 @@ body.is-video-fullscreen .update-toast {
 .tooltip.in {
   opacity: 1;
   transform: none;
+}
+
+/* TV mode swaps the top header for a left rail (TvRail.svelte) */
+html.tv-mode {
+  --nav-height: 0px;
+  --tv-rail-width: 76px;
+}
+
+html.tv-mode .app-shell {
+  padding-left: var(--tv-rail-width);
+}
+
+html.tv-mode .footer-custom,
+html.tv-mode .of-scroll-top {
+  display: none;
 }
 
 /* TV mode (Android TV, or desktop "TV Mode" setting): D-pad focus must be obvious from the couch */

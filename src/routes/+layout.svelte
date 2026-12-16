@@ -3,6 +3,7 @@
   import { page } from "$app/state";
   import { onMount } from "svelte";
   import Navbar from "#lib/components/Navbar.svelte";
+  import TvRail from "#lib/components/TvRail.svelte";
   import Toaster from "#lib/components/ui/Toaster.svelte";
   import { checkForUpdate, type UpdateInfo } from "#lib/updater";
   import { isTauriRuntime } from "#lib/proxy";
@@ -60,7 +61,11 @@
   });
 </script>
 
-<Navbar />
+{#if appStore.tvMode}
+  <TvRail />
+{:else}
+  <Navbar />
+{/if}
 
 <main class="app-shell" class:is-home={isHome}>
   {@render children()}
