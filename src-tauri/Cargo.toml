@@ -3,7 +3,7 @@ name = "moviebai"
 version = "0.8.1"
 description = "Moviebai cross-platform movie and TV app"
 authors = ["Moviebai"]
-license = "MIT"
+license = "GPL-3.0-or-later"
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
