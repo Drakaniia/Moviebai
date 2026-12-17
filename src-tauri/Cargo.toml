@@ -1,6 +1,6 @@
 [package]
 name = "moviebai"
-version = "0.8.2"
+version = "0.8.3"
 description = "Moviebai cross-platform movie and TV app"
 authors = ["Moviebai"]
 license = "GPL-3.0-or-later"
