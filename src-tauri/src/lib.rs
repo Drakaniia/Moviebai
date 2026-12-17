@@ -3,6 +3,8 @@ use std::sync::Arc;
 use tauri::webview::{NewWindowResponse, WebviewWindowBuilder};
 use tauri::Manager;
 
+#[cfg(target_os = "android")]
+mod apk_installer;
 mod adblock;
 mod downloads;
 mod probe;
@@ -29,6 +31,9 @@ pub fn run() {
     let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init());
+
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(apk_installer::init());
 
     builder
         .setup(move |app| {

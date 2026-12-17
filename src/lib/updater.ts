@@ -59,6 +59,20 @@ async function checkGithubRelease(current: string, isAndroid: boolean): Promise<
     notes: rel.body || undefined,
     kind: isAndroid ? "android" : "release",
     install: async () => {
+      if (isAndroid && apk?.browser_download_url && "__TAURI_INTERNALS__" in window) {
+        const { invoke } = await import("@tauri-apps/api/core");
+        try {
+          await invoke("plugin:apk-installer|download_and_install", { url: targetUrl });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          throw new Error(
+            msg.includes("needs_install_permission")
+              ? "Allow installs from this app on the settings screen that opened, then tap Download again."
+              : msg,
+          );
+        }
+        return;
+      }
       if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
         const { openUrl } = await import("@tauri-apps/plugin-opener");
         await openUrl(targetUrl);
