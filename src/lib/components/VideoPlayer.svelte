@@ -4,7 +4,8 @@
   import PlayerToolbar from "#lib/components/PlayerToolbar.svelte";
   import type { DownloadItem } from "#lib/downloads.svelte";
   import { landscapeFullscreen } from "#lib/fullscreen";
-  import { parseEmbedProgress } from "#lib/providers";
+  import { parseEmbedProgress, pickNextHealthySource } from "#lib/providers";
+  import { toasts } from "#lib/components/ui/toast.svelte";
   import { isTauriRuntime } from "#lib/proxy";
   import { appStore } from "#lib/state.svelte";
   import { EmbedClock } from "#lib/embed-clock";
@@ -67,6 +68,8 @@
   let hlsInstance: Hls | null = null;
   let lastSavedTime = 0;
   let pendingBlobUrls: string[] = [];
+  let failedIds = new Set<string>();
+  let embedTimeoutId: ReturnType<typeof setTimeout> | null = null;
 
   const allSources = $derived(sources);
   const activeSource = $derived(
@@ -91,6 +94,32 @@
       Boolean(activeSource) ||
       (hasNextEpisode && Boolean(onNextEpisode)),
   );
+
+  function clearEmbedTimeout() {
+    if (embedTimeoutId !== null) {
+      clearTimeout(embedTimeoutId);
+      embedTimeoutId = null;
+    }
+  }
+
+  function handleSourceFailure(reason: string) {
+    clearEmbedTimeout();
+    const current = activeSource;
+    if (offline || !current) {
+      errorMessage = reason;
+      return;
+    }
+    if (failedIds.has(current.id)) return;
+    failedIds.add(current.id);
+    const next = pickNextHealthySource(allSources, failedIds);
+    if (next) {
+      selectedId = next.id;
+      errorMessage = "";
+      toasts.show(`${current.label} failed — switched to ${next.label}`, "info");
+      return;
+    }
+    errorMessage = allSources.length > 1 ? `All servers failed. ${reason}` : reason;
+  }
 
   function tryNextServer() {
     if (allSources.length <= 1) return;
@@ -117,9 +146,22 @@
   }
 
   $effect(() => {
+    failedIds = new Set();
+    errorMessage = "";
     const first = sources[0];
     if (first) selectedId = first.id;
     else if (!allSources.some((s) => s.id === selectedId)) selectedId = allSources[0]?.id ?? "";
+  });
+
+  $effect(() => {
+    const src = activeSource;
+    clearEmbedTimeout();
+    if (!src || src.kind !== "embed" || offline) return;
+    const ms = src.healthTier === 4 ? 5000 : 10_000;
+    embedTimeoutId = setTimeout(() => {
+      handleSourceFailure(`${src.label} timed out loading.`);
+    }, ms);
+    return clearEmbedTimeout;
   });
 
   $effect(() => {
@@ -145,7 +187,7 @@
           currentLevel = -1;
         },
         onError: (msg) => {
-          errorMessage = msg;
+          handleSourceFailure(msg);
         },
       },
     );
@@ -316,6 +358,8 @@
             allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
             referrerpolicy="no-referrer"
             allowfullscreen
+            onload={clearEmbedTimeout}
+            onerror={() => handleSourceFailure(`${activeSource.label} failed to load.`)}
           ></iframe>
         {/key}
       {:else}
@@ -338,9 +382,11 @@
             if (hasNextEpisode && onNextEpisode) onNextEpisode();
           }}
           onerror={() => {
-            errorMessage = offline
-              ? "Could not play this offline copy. Try downloading it again."
-              : "Video element failed to play this URL. Try another server.";
+            handleSourceFailure(
+              offline
+                ? "Could not play this offline copy. Try downloading it again."
+                : "Video element failed to play this URL. Try another server.",
+            );
           }}
         >
           {#if resolvedSubUrl}
@@ -396,7 +442,7 @@
       {activeSubIndex}
       showSubtitles={appStore.settings.showSubtitleControls !== false}
       {hasNextEpisode}
-      onSelectSource={(id) => { selectedId = id; errorMessage = ""; }}
+      onSelectSource={(id) => { failedIds.delete(id); selectedId = id; errorMessage = ""; }}
       onSelectQuality={setQuality}
       onSelectSubtitle={(idx) => (activeSubIndex = idx)}
       onSubtitleFile={handleSubtitleFile}

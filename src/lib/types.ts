@@ -74,6 +74,7 @@ export interface StreamSource {
   quality?: string;
   headers?: Record<string, string>;
   subtitles?: SubtitleTrack[];
+  healthTier?: number;
 }
 
 export interface MediaDetail extends MediaItem {

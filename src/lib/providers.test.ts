@@ -7,6 +7,7 @@ import {
   isHttpUrl,
   parseEmbedProgress,
   parseStremioStreams,
+  pickNextHealthySource,
   prioritizeDefaultServer,
   rankStreamsByHealth,
   resolveAllStreams,
@@ -61,9 +62,9 @@ describe("automatic servers", () => {
     }, false);
     assert.equal(missingImdb.streams.length, DEFAULT_PROVIDERS.filter((p) => !p.tvUrl?.includes("{imdbId}")).length);
     assert.equal(missingImdb.streams[0].url, "https://vidfast.vc/tv/1396/1/1");
-    assert.equal(movie.streams.length, 20);
-    assert.equal(episode.streams.length, 20);
-    assert.equal(new Set(movie.streams.map((s) => s.url)).size, 20);
+    assert.equal(movie.streams.length, 23);
+    assert.equal(episode.streams.length, 23);
+    assert.equal(new Set(movie.streams.map((s) => s.url)).size, 23);
     assert.ok([...movie.streams, ...episode.streams, ...missingImdb.streams]
       .every((s) => isHttpUrl(s.url) && !/[{}]/.test(s.url)));
     assert.equal(episode.streams.find((s) => s.id === "builtin-upcloud-embed")?.url,
@@ -289,5 +290,33 @@ describe("providers", () => {
     for (const bad of [null, "not json", "{bad", { currentTime: -1, duration: 10 }, { currentTime: 50, duration: 10 }, { currentTime: 5, duration: 0 }]) {
       assert.equal(parseEmbedProgress(bad), null);
     }
+  });
+
+  it("jumps to the next healthiest untried server on failure until exhausted", () => {
+    const mk = (id: string, healthTier: number) => ({
+      id,
+      label: id,
+      provider: id,
+      url: `https://${id}.example/movie/550`,
+      kind: "embed" as const,
+      healthTier,
+    });
+    // Default server is first even though it is unhealthy (tier 4), followed by ranked alternatives.
+    const sources = [mk("main-dead", 4), mk("backup-slow", 2), mk("backup-best", 0), mk("other-dead", 4)];
+    const failed = new Set(["main-dead"]);
+
+    const firstJump = pickNextHealthySource(sources, failed);
+    assert.equal(firstJump?.id, "backup-best");
+
+    failed.add("backup-best");
+    const secondJump = pickNextHealthySource(sources, failed);
+    assert.equal(secondJump?.id, "backup-slow");
+
+    failed.add("backup-slow");
+    const lastResort = pickNextHealthySource(sources, failed);
+    assert.equal(lastResort?.id, "other-dead");
+
+    failed.add("other-dead");
+    assert.equal(pickNextHealthySource(sources, failed), null);
   });
 });

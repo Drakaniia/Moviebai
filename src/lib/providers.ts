@@ -343,7 +343,16 @@ export async function rankStreamsByHealth(
       latencyMs: results[index].latencyMs,
     }))
     .sort((a, b) => a.tier - b.tier || a.latencyMs - b.latencyMs || a.index - b.index)
-    .map((entry) => entry.stream);
+    .map((entry) => ({ ...entry.stream, healthTier: entry.tier }));
+}
+
+export function pickNextHealthySource(
+  sources: StreamSource[],
+  failedIds: ReadonlySet<string>,
+): StreamSource | null {
+  const untried = sources.filter((s) => !failedIds.has(s.id));
+  if (untried.length === 0) return null;
+  return untried.slice().sort((a, b) => (a.healthTier ?? 2) - (b.healthTier ?? 2))[0] ?? null;
 }
 
 export function isStreamFromProvider(stream: StreamSource, providerId: string): boolean {

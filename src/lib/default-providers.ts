@@ -161,4 +161,28 @@ export const DEFAULT_PROVIDERS: readonly SourceProvider[] = [
     tvUrl: "https://vidcore.net/tv/{tmdbId}/{season}/{episode}?autoPlay=true",
     enabled: true,
   },
+  {
+    id: "builtin-vidrift",
+    name: "Server 21 · Vidrift",
+    type: "embed-template",
+    url: "https://embed.vidrift.net/embed/movie/{tmdbId}",
+    tvUrl: "https://embed.vidrift.net/embed/tv/{tmdbId}/{season}/{episode}",
+    enabled: true,
+  },
+  {
+    id: "builtin-ishowstream",
+    name: "Server 22 · iShowStream",
+    type: "embed-template",
+    url: "https://ishowstream.cc/embed/movie/{tmdbId}",
+    tvUrl: "https://ishowstream.cc/embed/tv/{tmdbId}/{season}/{episode}",
+    enabled: true,
+  },
+  {
+    id: "builtin-vidlux",
+    name: "Server 23 · VidLux",
+    type: "embed-template",
+    url: "https://vidlux.xyz/embed/movie/{tmdbId}",
+    tvUrl: "https://vidlux.xyz/embed/tv/{tmdbId}/{season}/{episode}",
+    enabled: true,
+  },
 ];
