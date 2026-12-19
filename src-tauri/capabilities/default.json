@@ -11,6 +11,7 @@
     "core:window:allow-start-dragging",
     "opener:default",
     "opener:allow-reveal-item-in-dir",
-    "dialog:allow-open"
+    "dialog:allow-open",
+    "apk-installer:default"
   ]
 }
