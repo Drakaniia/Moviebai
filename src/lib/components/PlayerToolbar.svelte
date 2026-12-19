@@ -41,6 +41,12 @@
   let fileInput = $state<HTMLInputElement>();
   let lastSub = 0;
 
+  function nextServer() {
+    const index = allSources.findIndex((source) => source.id === activeSource?.id);
+    const next = allSources[(index + 1) % allSources.length];
+    if (next) onSelectSource(next.id);
+  }
+
   function toggleSubtitles() {
     if (activeSubIndex >= 0) {
       lastSub = activeSubIndex;
@@ -75,6 +81,12 @@
         items={allSources.map((src) => ({ label: src.label, value: src.id }))}
         onselect={onSelectSource}
       >{activeSource?.label ?? "Server"}</Menu>
+    {/if}
+
+    {#if allSources.length > 1}
+      <button type="button" class="btn btn-secondary next-btn" onclick={nextServer}>
+        Next server ›
+      </button>
     {/if}
 
     {#if hlsLevels.length > 1}

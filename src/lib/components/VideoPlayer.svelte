@@ -89,7 +89,7 @@
   const hasOtherServer = $derived(allSources.length > 1);
   const showServerPicker = $derived(appStore.settings.showServerPicker && hasOtherServer);
   const hasToolbarControls = $derived(
-    showServerPicker ||
+    hasOtherServer ||
       hlsLevels.length > 1 ||
       Boolean(activeSource) ||
       (hasNextEpisode && Boolean(onNextEpisode)),
@@ -119,16 +119,6 @@
       return;
     }
     errorMessage = allSources.length > 1 ? `All servers failed. ${reason}` : reason;
-  }
-
-  function tryNextServer() {
-    if (allSources.length <= 1) return;
-    const idx = allSources.findIndex((s) => s.id === activeSource?.id);
-    const next = allSources[(idx + 1) % allSources.length];
-    if (next) {
-      selectedId = next.id;
-      errorMessage = "";
-    }
   }
 
   function cleanupHls() {
@@ -422,9 +412,6 @@
   {#if errorMessage}
     <div class="notice error" role="alert">
       <span>{errorMessage}</span>
-      {#if hasOtherServer}
-        <button type="button" class="retry-btn" onclick={tryNextServer}>Try Next Server ›</button>
-      {/if}
     </div>
   {/if}
   {#if subError}
@@ -538,16 +525,6 @@
     background: rgba(229, 57, 53, 0.14);
     border-color: rgba(229, 57, 53, 0.4);
     color: #ffb4b2;
-  }
-
-  .retry-btn {
-    border: 1px solid rgba(255, 180, 178, 0.45);
-    background: rgba(229, 57, 53, 0.25);
-    color: #fff;
-    padding: 0.28rem 0.65rem;
-    border-radius: 6px;
-    font-size: 0.8rem;
-    font-weight: 600;
   }
 
   .notice.warn {

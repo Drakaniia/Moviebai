@@ -54,6 +54,14 @@ describe("mobile fullscreen detection", () => {
 });
 
 describe("storage", () => {
+  it("shows the server picker by default and respects a saved opt-out", () => {
+    const store = memoryStorage();
+    const settings = loadSettings(store);
+    assert.equal(settings.showServerPicker, true);
+    saveSettings({ ...settings, showServerPicker: false }, store);
+    assert.equal(loadSettings(store).showServerPicker, false);
+  });
+
   it("persists settings, watchlist toggles, and watch progress", () => {
     const store = memoryStorage();
     saveSettings({ tmdbApiKey: "abc", useRustProxy: true, adblockEnabled: true, showServerPicker: false, defaultServerId: "builtin-vidlink", providers: [] }, store);

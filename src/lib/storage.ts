@@ -107,7 +107,7 @@ export function loadSettings(
     tmdbApiKey: saved.tmdbApiKey?.trim() ?? "",
     useRustProxy: saved.useRustProxy ?? true,
     adblockEnabled: saved.adblockEnabled ?? true,
-    showServerPicker: saved.showServerPicker ?? false,
+    showServerPicker: saved.showServerPicker ?? true,
     defaultServerId: saved.defaultServerId?.trim() ?? "builtin-vidfast",
     defaultDownloadQuality:
       saved.defaultDownloadQuality && DOWNLOAD_QUALITIES.has(saved.defaultDownloadQuality)
