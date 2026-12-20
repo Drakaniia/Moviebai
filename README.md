@@ -20,13 +20,10 @@ Cross-platform Movie & TV app built with **Tauri v2**, **Svelte 5**, **TypeScrip
 
 ### Automatic playback servers
 
-Twenty movie and TV embed endpoints are bundled, including VidFast, VidAPI,
-Nontongo, VidStuck, ZxcStream, VidBolt, VAPlayer, VidSrcMe, Videasy, VidLink,
-a ZxcStream mirror, VidSrc.to, VidSrc.cc, 2Embed, VidSrc.pm, CineSrc, UpCloud,
-Vidmoly, VidSrc.sh, and Vidcore.
-Opening a title generates its server URLs from TMDB/IMDb IDs; changing episodes
-updates the season and episode automatically. Templates requiring IMDb are omitted
-when that ID is missing. Use the server buttons or Try Next Server to switch.
+Moviebai includes up to 26 movie and TV server options. The latest additions are
+[VidNest](https://vidnest.fun/), [VidZee](https://vidzee.wtf/) and
+[VidRock](https://vidrock.net/). All three use TMDB IDs and the selected season
+and episode. Templates requiring an IMDb ID are omitted when that ID is missing.
 Provider availability and playback are not guaranteed; mirrors can share outages.
 
 Disable unwanted servers in Settings and save. Saved providers take precedence
@@ -35,9 +32,11 @@ next reload; disable it to keep it off. Set `VITE_DEFAULT_PROVIDERS` to a JSON a
 to replace the bundled defaults, or `[]` to omit defaults (saved providers remain).
 Restart Vite or rebuild the app after changing this environment variable.
 
-Embedded players manage their own controls and subtitles. Moviebai's native video
-progress tracking and failure detection do not apply inside third-party iframes.
-Fallback selection is manual: an iframe load event cannot confirm video playback.
+The player tries each available server once when a frame times out or reports a
+playback failure. In the native app, it also checks for persistent error messages
+inside the player. Some providers show a blank page or hide errors in nested frames.
+Use **Next server** or the server dropdown to switch manually at any time.
+Embedded players control their own subtitles and may not report progress.
 
 Template sources inspected on December 8, 2026:
 - [OnlyFlix](https://onlyflix.to/clayface/): VidFast, VidAPI, Nontongo.
