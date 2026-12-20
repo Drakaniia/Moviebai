@@ -185,4 +185,28 @@ export const DEFAULT_PROVIDERS: readonly SourceProvider[] = [
     tvUrl: "https://vidlux.xyz/embed/tv/{tmdbId}/{season}/{episode}",
     enabled: true,
   },
+  {
+    id: "builtin-vidnest",
+    name: "Server 24 · VidNest",
+    type: "embed-template",
+    url: "https://vidnest.fun/movie/{tmdbId}",
+    tvUrl: "https://vidnest.fun/tv/{tmdbId}/{season}/{episode}",
+    enabled: true,
+  },
+  {
+    id: "builtin-vidzee",
+    name: "Server 25 · VidZee",
+    type: "embed-template",
+    url: "https://player.vidzee.wtf/embed/movie/{tmdbId}",
+    tvUrl: "https://player.vidzee.wtf/embed/tv/{tmdbId}/{season}/{episode}",
+    enabled: true,
+  },
+  {
+    id: "builtin-vidrock",
+    name: "Server 26 · VidRock",
+    type: "embed-template",
+    url: "https://vidrock.net/movie/{tmdbId}",
+    tvUrl: "https://vidrock.net/tv/{tmdbId}/{season}/{episode}",
+    enabled: true,
+  },
 ];

@@ -337,6 +337,9 @@ mod tests {
         assert!(is_ad_url("https://unknown-rotator.example/pixel/sbe?t=1"));
         assert!(is_ad_url("https://a.cineflix.st/js/pa-YfhvAp4Y0BV8sK6K2mYZX.js"));
         assert!(!is_ad_url("https://vidfast.vc/movie/550"));
+        assert!(!is_ad_url("https://vidnest.fun/tv/1429/3/14"));
+        assert!(!is_ad_url("https://player.vidzee.wtf/embed/tv/1429/3/14"));
+        assert!(!is_ad_url("https://vidrock.net/tv/1429/3/14"));
         assert!(!is_ad_url("https://vidlink.pro/script.js"));
         assert!(!is_ad_url("https://api.themoviedb.org/3/movie/550"));
         assert!(!is_ad_url("http://localhost:1420/watch?type=movie&id=550"));
