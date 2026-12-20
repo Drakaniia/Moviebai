@@ -4,6 +4,7 @@ import { DEFAULT_PROVIDERS } from "./default-providers.ts";
 import {
   detectStreamKind,
   expandEmbedTemplate,
+  isEmbedFailure,
   isHttpUrl,
   parseEmbedProgress,
   parseStremioStreams,
@@ -55,6 +56,16 @@ describe("automatic servers", () => {
       "https://vidapi.xyz/embed/tv/tt0903747/2/5",
       "https://sv2.nontongo.stream/soap/tv/tt0903747/2/5",
     ]);
+    assert.deepEqual(movie.streams.slice(-3).map(s => s.url), [
+      "https://vidnest.fun/movie/550",
+      "https://player.vidzee.wtf/embed/movie/550",
+      "https://vidrock.net/movie/550",
+    ]);
+    assert.deepEqual(episode.streams.slice(-3).map(s => s.url), [
+      "https://vidnest.fun/tv/1396/2/5",
+      "https://player.vidzee.wtf/embed/tv/1396/2/5",
+      "https://vidrock.net/tv/1396/2/5",
+    ]);
     assert.ok(episode.streams.every((s) => s.kind === "embed"));
     const missingImdb = await resolveAllStreams(providers, {
       tmdbId: 1396, imdbId: null, mediaType: "tv", title: "Breaking Bad",
@@ -62,9 +73,9 @@ describe("automatic servers", () => {
     }, false);
     assert.equal(missingImdb.streams.length, DEFAULT_PROVIDERS.filter((p) => !p.tvUrl?.includes("{imdbId}")).length);
     assert.equal(missingImdb.streams[0].url, "https://vidfast.vc/tv/1396/1/1");
-    assert.equal(movie.streams.length, 23);
-    assert.equal(episode.streams.length, 23);
-    assert.equal(new Set(movie.streams.map((s) => s.url)).size, 23);
+    assert.equal(movie.streams.length, DEFAULT_PROVIDERS.length);
+    assert.equal(episode.streams.length, DEFAULT_PROVIDERS.length);
+    assert.equal(new Set(movie.streams.map((s) => s.url)).size, DEFAULT_PROVIDERS.length);
     assert.ok([...movie.streams, ...episode.streams, ...missingImdb.streams]
       .every((s) => isHttpUrl(s.url) && !/[{}]/.test(s.url)));
     assert.equal(episode.streams.find((s) => s.id === "builtin-upcloud-embed")?.url,
@@ -272,6 +283,17 @@ describe("providers", () => {
       prioritizeDefaultServer(streams, "missing-server").map((s) => s.providerId),
       ["builtin-vidfast", "builtin-videasy", "builtin-vidlink"],
     );
+  });
+
+  it("accepts playback failures but ignores progress, nonfatal events and unrelated errors", () => {
+    assert.ok(isEmbedFailure({ type: "EMBED_PLAYBACK_FAILED" }));
+    assert.ok(isEmbedFailure({ type: "STREAM_UNAVAILABLE" }));
+    assert.ok(isEmbedFailure(JSON.stringify({ type: "PLAYER_EVENT", data: { event: "error" } })));
+    for (const payload of [
+      { type: "PLAYER_EVENT", data: { event: "error", fatal: false } },
+      { type: "PLAYER_EVENT", data: { event: "timeupdate" } },
+      { type: "error" }, { type: "EMBED_PLAYING" }, null, "{bad", "error",
+    ]) assert.equal(isEmbedFailure(payload), false);
   });
 
   it("parses valid embed postMessage progress payloads and rejects invalid ones", () => {

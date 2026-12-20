@@ -49,6 +49,7 @@ pub fn run() {
 
                 let window = WebviewWindowBuilder::from_config(app.handle(), &win_cfg)?
                     .initialization_script_for_all_frames(adblock::INIT_SCRIPT)
+                    .initialization_script_for_all_frames(include_str!("embed-status.js"))
                     .on_new_window(move |_url, _features| {
                         if enabled_popup.load(Ordering::Relaxed) {
                             count_popup.fetch_add(1, Ordering::Relaxed);

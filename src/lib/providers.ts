@@ -356,7 +356,7 @@ export function pickNextHealthySource(
 }
 
 export function isStreamFromProvider(stream: StreamSource, providerId: string): boolean {
-  return stream.providerId === providerId || stream.id.startsWith(`${providerId}-`);
+  return stream.providerId ? stream.providerId === providerId : stream.id.startsWith(`${providerId}-`);
 }
 
 export function prioritizeDefaultServer(
@@ -370,8 +370,7 @@ export function prioritizeDefaultServer(
   return [...preferred, ...streams.filter((s) => !isStreamFromProvider(s, id))];
 }
 
-/** Parse progress payloads posted by VidFast / VidLink / Videasy embed iframes. */
-export function parseEmbedProgress(data: unknown): { position: number; duration: number } | null {
+function embedPayload(data: unknown): Record<string, unknown> | null {
   let payload: unknown = data;
   if (typeof payload === "string") {
     if (payload.length > 16_384 || !payload.trim().startsWith("{")) return null;
@@ -382,8 +381,22 @@ export function parseEmbedProgress(data: unknown): { position: number; duration:
     }
   }
   if (!payload || typeof payload !== "object") return null;
-  const obj = payload as Record<string, unknown>;
+  return payload as Record<string, unknown>;
+}
 
+export function isEmbedFailure(data: unknown): boolean {
+  const message = embedPayload(data);
+  if (!message) return false;
+  if (message.type === "EMBED_PLAYBACK_FAILED" || message.type === "STREAM_UNAVAILABLE") return true;
+  if (message.type !== "PLAYER_EVENT" || !message.data || typeof message.data !== "object") return false;
+  const event = message.data as Record<string, unknown>;
+  return event.event === "error" && event.fatal !== false;
+}
+
+/** Parse progress payloads posted by VidFast / VidLink / Videasy embed iframes. */
+export function parseEmbedProgress(data: unknown): { position: number; duration: number } | null {
+  const obj = embedPayload(data);
+  if (!obj) return null;
   const valid = (pos: unknown, dur: unknown) => {
     if (typeof pos !== "number" || typeof dur !== "number") return null;
     if (!Number.isFinite(pos) || !Number.isFinite(dur) || pos < 0 || dur <= 0 || pos > dur + 5) {

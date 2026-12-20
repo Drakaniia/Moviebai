@@ -4,7 +4,7 @@
   import PlayerToolbar from "#lib/components/PlayerToolbar.svelte";
   import type { DownloadItem } from "#lib/downloads.svelte";
   import { landscapeFullscreen } from "#lib/fullscreen";
-  import { parseEmbedProgress, pickNextHealthySource } from "#lib/providers";
+  import { isEmbedFailure, parseEmbedProgress, pickNextHealthySource } from "#lib/providers";
   import { toasts } from "#lib/components/ui/toast.svelte";
   import { isTauriRuntime } from "#lib/proxy";
   import { appStore } from "#lib/state.svelte";
@@ -69,7 +69,6 @@
   let lastSavedTime = 0;
   let pendingBlobUrls: string[] = [];
   let failedIds = new Set<string>();
-  let embedTimeoutId: ReturnType<typeof setTimeout> | null = null;
 
   const allSources = $derived(sources);
   const activeSource = $derived(
@@ -95,15 +94,7 @@
       (hasNextEpisode && Boolean(onNextEpisode)),
   );
 
-  function clearEmbedTimeout() {
-    if (embedTimeoutId !== null) {
-      clearTimeout(embedTimeoutId);
-      embedTimeoutId = null;
-    }
-  }
-
   function handleSourceFailure(reason: string) {
-    clearEmbedTimeout();
     const current = activeSource;
     if (offline || !current) {
       errorMessage = reason;
@@ -141,17 +132,6 @@
     const first = sources[0];
     if (first) selectedId = first.id;
     else if (!allSources.some((s) => s.id === selectedId)) selectedId = allSources[0]?.id ?? "";
-  });
-
-  $effect(() => {
-    const src = activeSource;
-    clearEmbedTimeout();
-    if (!src || src.kind !== "embed" || offline) return;
-    const ms = src.healthTier === 4 ? 5000 : 10_000;
-    embedTimeoutId = setTimeout(() => {
-      handleSourceFailure(`${src.label} timed out loading.`);
-    }, ms);
-    return clearEmbedTimeout;
   });
 
   $effect(() => {
@@ -199,19 +179,24 @@
     }
   });
 
-  $effect(() => {
-    const src = activeSource;
+  // Each keyed iframe owns its listeners and timer. Ignore late events after a switch.
+  function watchEmbed(frame: HTMLIFrameElement, src: StreamSource) {
     embedClock.reset();
-    if (!src || src.kind !== "embed") return;
-    let expectedOrigin = "";
-    try {
-      expectedOrigin = new URL(src.url).origin;
-    } catch {
-      return;
-    }
+    const origin = new URL(frame.src).origin;
+    const fail = () => {
+      if (!offline && activeSource === src) handleSourceFailure(src.label + " is unavailable.");
+    };
+    const timeout = setTimeout(fail, src.healthTier === 4 ? 5000 : 10_000);
+    const loaded = () => clearTimeout(timeout);
     const onMessage = (event: MessageEvent) => {
-      if (event.origin !== expectedOrigin) return;
+      if (activeSource !== src || event.source !== frame.contentWindow || event.origin !== origin) return;
+      if (isEmbedFailure(event.data)) {
+        fail();
+        return;
+      }
       const parsed = parseEmbedProgress(event.data);
+      if (!parsed && event.data?.type !== "EMBED_PLAYING") return;
+      loaded();
       if (!parsed) return;
       embedClock.observe(parsed.position, performance.now());
       const now = Date.now();
@@ -219,9 +204,18 @@
       lastSavedTime = now;
       onProgress(parsed.position, parsed.duration);
     };
+    frame.addEventListener("load", loaded);
+    frame.addEventListener("error", fail);
     window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
-  });
+    return {
+      destroy() {
+        loaded();
+        frame.removeEventListener("load", loaded);
+        frame.removeEventListener("error", fail);
+        window.removeEventListener("message", onMessage);
+      },
+    };
+  }
 
   $effect(() => {
     const idx = activeSubIndex;
@@ -343,13 +337,12 @@
       {#if activeSource.kind === "embed"}
         {#key `${activeSource.id}:${activeSource.url}`}
           <iframe
+            use:watchEmbed={activeSource}
             src={activeSource.url}
             title={activeSource.label}
             allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
             referrerpolicy="no-referrer"
             allowfullscreen
-            onload={clearEmbedTimeout}
-            onerror={() => handleSourceFailure(`${activeSource.label} failed to load.`)}
           ></iframe>
         {/key}
       {:else}
