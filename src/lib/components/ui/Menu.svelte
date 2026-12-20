@@ -114,6 +114,8 @@
     top: calc(100% + 6px);
     z-index: 60;
     min-width: max(100%, 12rem);
+    max-height: 55dvh;
+    overflow-y: auto;
     padding: 6px;
     border-radius: var(--radius-lg);
     transform-origin: top left;
