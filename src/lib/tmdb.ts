@@ -95,6 +95,141 @@ export async function fetchHomeCatalog(apiKey: string): Promise<HomeCatalog> {
   };
 }
 
+export interface HomeCollection {
+  id: string;
+  label: string;
+  requests: Array<{
+    path: string;
+    fallbackType?: MediaType;
+    params?: Record<string, string | number | undefined>;
+  }>;
+}
+
+export const HOME_COLLECTIONS: HomeCollection[] = [
+  {
+    id: "new-movies",
+    label: "New Movies",
+    requests: [{ path: "/movie/now_playing", fallbackType: "movie" }],
+  },
+  {
+    id: "trending-today",
+    label: "Trending Today",
+    requests: [{ path: "/trending/all/day" }],
+  },
+  {
+    id: "k-drama",
+    label: "K-Drama",
+    requests: [
+      {
+        path: "/discover/tv",
+        fallbackType: "tv",
+        params: { with_original_language: "ko", with_genres: "18", sort_by: "popularity.desc" },
+      },
+    ],
+  },
+  {
+    id: "popular-shows",
+    label: "Popular Shows",
+    requests: [{ path: "/tv/popular", fallbackType: "tv" }],
+  },
+  {
+    id: "popular-movies",
+    label: "Popular Movies",
+    requests: [{ path: "/movie/popular", fallbackType: "movie" }],
+  },
+  {
+    id: "best-2026-movies",
+    label: "Best 2026 Movies",
+    requests: [
+      {
+        path: "/discover/movie",
+        fallbackType: "movie",
+        params: { primary_release_year: "2026", sort_by: "vote_average.desc", "vote_count.gte": 50 },
+      },
+    ],
+  },
+  {
+    id: "marvel",
+    label: "Marvel",
+    requests: [
+      {
+        path: "/discover/movie",
+        fallbackType: "movie",
+        params: { with_companies: "420", sort_by: "popularity.desc" },
+      },
+      {
+        path: "/discover/tv",
+        fallbackType: "tv",
+        params: { with_companies: "420", sort_by: "popularity.desc" },
+      },
+    ],
+  },
+  {
+    id: "dc",
+    label: "DC",
+    requests: [
+      {
+        path: "/discover/movie",
+        fallbackType: "movie",
+        params: { with_companies: "9993|128064", sort_by: "popularity.desc" },
+      },
+      {
+        path: "/discover/tv",
+        fallbackType: "tv",
+        params: { with_companies: "9993|128064", sort_by: "popularity.desc" },
+      },
+    ],
+  },
+  {
+    id: "star-wars",
+    label: "Star Wars",
+    requests: [
+      {
+        path: "/discover/movie",
+        fallbackType: "movie",
+        params: { with_companies: "1", with_keywords: "161919|9882", sort_by: "popularity.desc" },
+      },
+      {
+        path: "/discover/tv",
+        fallbackType: "tv",
+        params: { with_companies: "1", sort_by: "popularity.desc" },
+      },
+    ],
+  },
+  {
+    id: "pixar",
+    label: "Pixar",
+    requests: [
+      {
+        path: "/discover/movie",
+        fallbackType: "movie",
+        params: { with_companies: "3", sort_by: "popularity.desc" },
+      },
+    ],
+  },
+];
+
+export async function fetchHomeCollection(apiKey: string, collectionId: string): Promise<MediaItem[]> {
+  if (!apiKey.trim()) return DEMO_DETAILS;
+  const preset = HOME_COLLECTIONS.find((c) => c.id === collectionId) ?? HOME_COLLECTIONS[0];
+  const responses = await Promise.all(
+    preset.requests.map((req) =>
+      tmdbGet<{ results: TmdbRawItem[] }>(apiKey, req.path, req.params).then((res) =>
+        mapList(res.results, req.fallbackType),
+      ),
+    ),
+  );
+  if (responses.length === 1) return responses[0];
+  const merged: MediaItem[] = [];
+  const maxLen = Math.max(...responses.map((r) => r.length));
+  for (let i = 0; i < maxLen; i++) {
+    for (const list of responses) {
+      if (list[i]) merged.push(list[i]);
+    }
+  }
+  return merged.slice(0, 20);
+}
+
 const providerLogoCache = new Map<string, Map<number, string>>();
 
 export async function fetchExploreChannels(apiKey: string): Promise<ChannelItem[]> {

@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   EXPLORE_CHANNELS,
+  HOME_COLLECTIONS,
   buildDiscoverParams,
   fetchExploreChannels,
+  fetchHomeCollection,
   genreNames,
   isBearerToken,
   mapCast,
@@ -63,6 +65,47 @@ describe("tmdb helpers", () => {
     );
     assert.equal(pickTrailerKey([{ key: "v1", site: "Vimeo", type: "Trailer" }]), null);
     assert.equal(pickTrailerKey(undefined), null);
+  });
+});
+
+describe("home collections", () => {
+  it("defines the 6 core collections plus franchise presets and merges multi-request results", async () => {
+    const labels = HOME_COLLECTIONS.map((c) => c.label);
+    for (const expected of [
+      "New Movies",
+      "Trending Today",
+      "K-Drama",
+      "Popular Shows",
+      "Popular Movies",
+      "Best 2026 Movies",
+      "Marvel",
+    ]) {
+      assert.ok(labels.includes(expected), `missing collection ${expected}`);
+    }
+    assert.ok((await fetchHomeCollection("", "marvel")).length > 0);
+
+    const realFetch = globalThis.fetch;
+    const paths: string[] = [];
+    globalThis.fetch = (async (url: string) => {
+      const u = new URL(url);
+      paths.push(u.pathname);
+      const isTv = u.pathname.includes("/tv");
+      return new Response(
+        JSON.stringify({
+          results: [{ id: isTv ? 2 : 1, title: isTv ? undefined : "Movie", name: isTv ? "Series" : undefined }],
+        }),
+      );
+    }) as typeof fetch;
+    try {
+      const marvel = await fetchHomeCollection("key", "marvel");
+      assert.deepEqual(
+        marvel.map((i) => `${i.mediaType}:${i.id}`),
+        ["movie:1", "tv:2"],
+      );
+      assert.ok(paths.includes("/3/discover/movie") && paths.includes("/3/discover/tv"));
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   });
 });
 
