@@ -1,5 +1,6 @@
 <script lang="ts">
   import ChannelRow from "#lib/components/ChannelRow.svelte";
+  import CollectionRow from "#lib/components/CollectionRow.svelte";
   import HeroBanner from "#lib/components/HeroBanner.svelte";
   import MediaCard from "#lib/components/MediaCard.svelte";
   import MediaRow from "#lib/components/MediaRow.svelte";
@@ -115,6 +116,8 @@
     {/if}
 
     <ChannelRow {channels} />
+
+    <CollectionRow apiKey={appStore.apiKey} />
 
     {#each catalog.rows as row (row.title)}
       <MediaRow title={row.title} items={row.items} ranked={Boolean(row.ranked)} />
