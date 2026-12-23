@@ -1,4 +1,4 @@
-import { tmdbGet } from "./tmdb-client.ts";
+import { runDetailSlot, tmdbGet } from "./tmdb-client.ts";
 import type { QualityStatus } from "./types.ts";
 
 export interface TmdbReleaseDatesCountry {
@@ -41,26 +41,6 @@ export function qualityFromReleaseDates(
 
 const movieQualityCache = new Map<number, QualityStatus>();
 const movieQualityInflight = new Map<number, Promise<QualityStatus>>();
-const MAX_QUALITY_CONCURRENCY = 6;
-let activeQualityRequests = 0;
-const qualityQueue: Array<() => void> = [];
-
-function runQualitySlot<T>(task: () => Promise<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const start = () => {
-      activeQualityRequests++;
-      task()
-        .then(resolve, reject)
-        .finally(() => {
-          activeQualityRequests--;
-          qualityQueue.shift()?.();
-        });
-    };
-    if (activeQualityRequests < MAX_QUALITY_CONCURRENCY) start();
-    else qualityQueue.push(start);
-  });
-}
-
 export function getCachedMovieQuality(movieId: number): QualityStatus | undefined {
   return movieQualityCache.get(movieId);
 }
@@ -84,7 +64,7 @@ export async function fetchMovieQuality(
 
   let inflight = movieQualityInflight.get(movieId);
   if (!inflight) {
-    inflight = runQualitySlot(async () => {
+    inflight = runDetailSlot(async () => {
       try {
         const data = await tmdbGet<{ results?: TmdbReleaseDatesCountry[] }>(
           apiKey,

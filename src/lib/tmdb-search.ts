@@ -1,4 +1,4 @@
-import { mapList, tmdbGet, type TmdbRawItem } from "./tmdb-client.ts";
+import { mapList, runDetailSlot, tmdbGet, type TmdbRawItem } from "./tmdb-client.ts";
 import { DEMO_DETAILS } from "./tmdb-data.ts";
 import { cacheMovieQuality, fetchMovieQuality, tvQuality } from "./tmdb-quality.ts";
 import type { MediaItem, MediaType } from "./types.ts";
@@ -10,7 +10,7 @@ export interface SearchFilterOptions {
   year?: string;
   month?: number;
   providerId?: number;
-  companyId?: number;
+  companyIds?: number[];
   sort?: SortKey;
   period?: PeriodKey;
   hdOnly?: boolean;
@@ -60,7 +60,7 @@ export function buildDiscoverParams(
     with_genres: opts.genreId,
     with_watch_providers: opts.providerId,
     watch_region: opts.providerId ? "US" : undefined,
-    with_companies: opts.companyId,
+    with_companies: opts.companyIds?.join("|") || undefined,
   };
   const dateField = targetType === "movie" ? "primary_release_date" : "first_air_date";
   if (monthRange) {
@@ -90,8 +90,10 @@ export async function searchOrDiscover(
   apiKey: string,
   opts: SearchFilterOptions,
   page = 1,
+  signal?: AbortSignal,
 ): Promise<{ items: MediaItem[]; isDemo: boolean; hasMore: boolean }> {
   const q = opts.query.trim();
+  const companies = opts.companyIds ?? [];
   const monthRange = monthDateRange(opts.month, opts.year);
   const matchesDate = (releaseDate: string, since?: string): boolean => {
     if (monthRange) {
@@ -105,6 +107,8 @@ export async function searchOrDiscover(
   if (!apiKey.trim()) {
     const since = monthRange || opts.year ? undefined : periodStart(opts.period);
     const filtered = DEMO_DETAILS.filter((item) => {
+      // All four open movies in the demo catalog are Blender Foundation productions.
+      if (companies.length && !companies.includes(6908)) return false;
       if (opts.mediaType !== "all" && item.mediaType !== opts.mediaType) return false;
       if (opts.genreId && !item.genreIds.includes(opts.genreId)) return false;
       if (!matchesDate(item.releaseDate, since)) return false;
@@ -136,6 +140,17 @@ export async function searchOrDiscover(
     }
     if (monthRange || opts.year) {
       items = items.filter((i) => matchesDate(i.releaseDate));
+    }
+    // Title search omits production credits. Check only candidates left after local filters.
+    if (companies.length) {
+      const matches = await Promise.all(items.map((item) => runDetailSlot(async () => {
+        signal?.throwIfAborted();
+        const detail = await tmdbGet<{ production_companies?: { id: number }[] }>(
+          apiKey, `/${item.mediaType}/${item.id}`,
+        );
+        return detail.production_companies?.some(({ id }) => companies.includes(id));
+      })));
+      items = items.filter((_, i) => matches[i]);
     }
     if (opts.hdOnly) {
       const checked = await Promise.all(

@@ -110,6 +110,27 @@ export function isBearerToken(key: string): boolean {
   return trimmed.startsWith("eyJ") || trimmed.length > 60;
 }
 
+// Share the request budget across per-title quality and studio lookups.
+const MAX_DETAIL_CONCURRENCY = 6;
+let activeDetailRequests = 0;
+const detailQueue: Array<() => void> = [];
+
+export function runDetailSlot<T>(task: () => Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const start = () => {
+      activeDetailRequests++;
+      task()
+        .then(resolve, reject)
+        .finally(() => {
+          activeDetailRequests--;
+          detailQueue.shift()?.();
+        });
+    };
+    if (activeDetailRequests < MAX_DETAIL_CONCURRENCY) start();
+    else detailQueue.push(start);
+  });
+}
+
 export async function tmdbGet<T>(
   apiKey: string,
   path: string,
