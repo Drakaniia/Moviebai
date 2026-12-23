@@ -29,6 +29,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
@@ -211,9 +212,19 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     appWebView = webView
-    webView.addJavascriptInterface(AndroidBridge(webView), "MoviebaiAndroid")
+    val bridge = AndroidBridge(webView)
+    webView.addJavascriptInterface(bridge, "MoviebaiAndroid")
     webView.settings.javaScriptCanOpenWindowsAutomatically = !adblockEnabled
     webView.settings.setSupportMultipleWindows(true)
+    if (bridge.isTv()) {
+      webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+      webView.settings.mediaPlaybackRequiresUserGesture = false
+      webView.settings.domStorageEnabled = true
+      webView.settings.cacheMode = WebSettings.LOAD_DEFAULT
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        webView.settings.offscreenPreRaster = true
+      }
+    }
     installAdblockClients(webView)
     webView.post { installAdblockClients(webView) }
   }

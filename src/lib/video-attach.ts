@@ -28,6 +28,7 @@ export function attachVideoSource(
     useProxy: boolean;
     adblock: boolean;
     quality?: PlaybackQualityPref;
+    tvMode?: boolean;
   },
   cb: AttachVideoCallbacks,
 ): AttachedVideo {
@@ -43,7 +44,18 @@ export function attachVideoSource(
       (opts.useProxy || Boolean(src.headers && Object.keys(src.headers).length > 0));
 
     if (Hls.isSupported()) {
-      const config: Partial<Hls["config"]> = { enableWorker: true, lowLatencyMode: false };
+      const config: Partial<Hls["config"]> = {
+        enableWorker: true,
+        lowLatencyMode: false,
+        ...(opts.tvMode
+          ? {
+              maxBufferLength: 20,
+              maxMaxBufferLength: 40,
+              backBufferLength: 10,
+              capLevelToPlayerSize: true,
+            }
+          : {}),
+      };
       if (needsProxy || opts.adblock) {
         config.loader = createMoviebaiHlsLoader({
           useProxy: needsProxy,

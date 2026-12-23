@@ -41,6 +41,22 @@ export function buildDownloadItem(
   };
 }
 
+const TV_LIGHT_EMBED_IDS = [
+  "builtin-vidlink",
+  "builtin-vidsrcme",
+  "builtin-vidsrc-to",
+  "builtin-vidsrc-cc",
+  "builtin-vidsrc-pm",
+  "builtin-videasy",
+  "builtin-vidfast",
+];
+
+function tvEmbedRank(stream: StreamSource): number {
+  const id = stream.providerId ?? "";
+  const idx = TV_LIGHT_EMBED_IDS.indexOf(id);
+  return idx === -1 ? TV_LIGHT_EMBED_IDS.length : idx;
+}
+
 export async function loadOrderedStreams(opts: {
   detail: MediaDetail;
   season: number;
@@ -49,8 +65,9 @@ export async function loadOrderedStreams(opts: {
   useProxy: boolean;
   defaultServerId: string;
   party: boolean;
+  tvMode?: boolean;
 }): Promise<{ streams: StreamSource[]; errors: Array<{ provider: string; message: string }> }> {
-  const { detail: d, season, episode, providers, useProxy, defaultServerId, party } = opts;
+  const { detail: d, season, episode, providers, useProxy, defaultServerId, party, tvMode } = opts;
   const res = await resolveAllStreams(
     providers,
     {
@@ -65,6 +82,19 @@ export async function loadOrderedStreams(opts: {
     d.demoStreams ?? [],
   );
   const ranked = await rankStreamsByHealth(res.streams, useProxy, undefined, d.title);
+  if (tvMode) {
+    // Prefer native HLS/MP4 first, then healthy lightweight embeds for low-power TV WebViews.
+    const sorted = ranked.slice().sort((a, b) => {
+      const aDirect = a.kind === "embed" ? 1 : 0;
+      const bDirect = b.kind === "embed" ? 1 : 0;
+      if (aDirect !== bDirect) return aDirect - bDirect;
+      const tierDiff = (a.healthTier ?? 2) - (b.healthTier ?? 2);
+      if (tierDiff !== 0) return tierDiff;
+      return tvEmbedRank(a) - tvEmbedRank(b);
+    });
+    const customDefault = defaultServerId && defaultServerId !== "builtin-vidfast" ? defaultServerId : "";
+    return { streams: prioritizeDefaultServer(sorted, customDefault), errors: res.errors };
+  }
   const preferred = prioritizeDefaultServer(ranked, defaultServerId);
   const streams = party
     ? [...preferred.filter((s) => s.kind !== "embed"), ...preferred.filter((s) => s.kind === "embed")]

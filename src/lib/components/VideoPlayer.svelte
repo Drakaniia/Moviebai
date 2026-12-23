@@ -19,6 +19,7 @@
     type SubtitleCue,
   } from "#lib/subtitles";
   import { isAndroidTv, remoteKeys } from "#lib/tv";
+  import { listen } from "@tauri-apps/api/event";
   import type { StreamSource, SubtitleTrack } from "#lib/types";
   import { attachVideoSource, type HlsLevelInfo } from "#lib/video-attach";
   import { watchParty } from "#lib/watch-party.svelte";
@@ -69,8 +70,11 @@
   let lastSavedTime = 0;
   let pendingBlobUrls: string[] = [];
   let failedIds = new Set<string>();
+  let sniffedSources = $state<StreamSource[]>([]);
+  let seenSniffUrls = new Set<string>();
 
-  const allSources = $derived(sources);
+  const tvMode = $derived(appStore.tvMode);
+  const allSources = $derived([...sniffedSources, ...sources]);
   const activeSource = $derived(
     allSources.find((s) => s.id === selectedId) ?? allSources[0] ?? null,
   );
@@ -128,10 +132,61 @@
 
   $effect(() => {
     failedIds = new Set();
+    seenSniffUrls = new Set();
+    sniffedSources = [];
     errorMessage = "";
     const first = sources[0];
     if (first) selectedId = first.id;
     else if (!allSources.some((s) => s.id === selectedId)) selectedId = allSources[0]?.id ?? "";
+  });
+
+  // In TV mode, promote real HLS/MP4 streams sniffed from embed iframes to native hardware <video>.
+  $effect(() => {
+    if (!tvMode || offline || activeSource?.kind !== "embed") return;
+    const originEmbed = activeSource;
+    type CapturedPayload = { url: string; kind: string; headers?: Record<string, string> };
+    const skipRe = /(preview|trailer|teaser|thumb|banner|intro_ad|preroll|midroll)/i;
+
+    const handleCaptured = (media: CapturedPayload) => {
+      if (!media?.url || (media.kind !== "hls" && media.kind !== "file")) return;
+      if (skipRe.test(media.url) || seenSniffUrls.has(media.url)) return;
+      seenSniffUrls.add(media.url);
+      const id = `sniffed:${originEmbed.id}:${seenSniffUrls.size}`;
+      const promoted: StreamSource = {
+        id,
+        label: `${originEmbed.label} (Native)`,
+        provider: originEmbed.provider,
+        providerId: originEmbed.providerId,
+        url: media.url,
+        kind: media.kind === "hls" ? "hls" : "mp4",
+        headers: media.headers,
+        healthTier: -1,
+      };
+      sniffedSources = [promoted, ...sniffedSources.slice(0, 2)];
+      if (!failedIds.has(id)) {
+        selectedId = id;
+        errorMessage = "";
+      }
+    };
+
+    const win = window as Window & { __moviebaiCaptured?: (m: CapturedPayload) => void };
+    const prev = win.__moviebaiCaptured;
+    win.__moviebaiCaptured = (m) => {
+      prev?.(m);
+      handleCaptured(m);
+    };
+
+    let unlisten: (() => void) | undefined;
+    if (isTauriRuntime()) {
+      listen<CapturedPayload>("media-captured", ({ payload }) => handleCaptured(payload))
+        .then((fn) => { unlisten = fn; })
+        .catch(() => {});
+    }
+
+    return () => {
+      if (win.__moviebaiCaptured !== prev) win.__moviebaiCaptured = prev;
+      unlisten?.();
+    };
   });
 
   $effect(() => {
@@ -139,7 +194,8 @@
     const el = videoEl;
     const useProxy = appStore.settings.useRustProxy;
     const adblock = appStore.settings.adblockEnabled;
-    const quality = appStore.settings.defaultPlaybackQuality;
+    const pref = appStore.settings.defaultPlaybackQuality;
+    const quality = tvMode && (!pref || pref === "auto") ? "720" : pref;
 
     errorMessage = "";
     videoDuration = undefined;
@@ -150,7 +206,7 @@
     const attached = attachVideoSource(
       el,
       src,
-      { initialPosition, useProxy, adblock, quality },
+      { initialPosition, useProxy, adblock, quality, tvMode },
       {
         onLevels: (levels) => {
           hlsLevels = levels;
@@ -430,7 +486,7 @@
     />
   {/if}
 
-  {#if downloadItem && isTauriRuntime() && !isAndroidTv()}
+  {#if downloadItem && isTauriRuntime() && !appStore.tvMode && !isAndroidTv()}
     <DownloadButton item={downloadItem} source={activeSource} duration={videoDuration} {onlineSubtitle} />
   {/if}
 </div>
