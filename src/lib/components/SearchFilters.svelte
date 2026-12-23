@@ -2,6 +2,7 @@
   import Menu from "#lib/components/ui/Menu.svelte";
   import Segmented from "#lib/components/ui/Segmented.svelte";
   import Toggle from "#lib/components/ui/Toggle.svelte";
+  import StudioRow from "#lib/components/StudioRow.svelte";
   import { COMMON_GENRES, type PeriodKey, type SortKey } from "#lib/tmdb";
   import type { MediaType } from "#lib/types";
 
@@ -41,6 +42,7 @@
     sort = $bindable(),
     period = $bindable(),
     hdOnly = $bindable(),
+    companyIds = $bindable(),
     hasChannel,
     channelName,
     onClearChannel,
@@ -53,6 +55,7 @@
     sort: SortKey;
     period: PeriodKey;
     hdOnly: boolean;
+    companyIds: number[];
     hasChannel: boolean;
     channelName: string;
     onClearChannel: () => void;
@@ -149,6 +152,7 @@
       </button>
     {/if}
   </div>
+  <StudioRow bind:companyIds />
 </header>
 
 <style>

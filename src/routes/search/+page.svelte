@@ -4,6 +4,7 @@
   import MediaCard from "#lib/components/MediaCard.svelte";
   import SearchFilters from "#lib/components/SearchFilters.svelte";
   import { appStore } from "#lib/state.svelte";
+  import { readCompanyIds } from "#lib/studios";
   import {
     dedupeMedia,
     searchOrDiscover,
@@ -47,7 +48,7 @@
   let year = $state(page.url.searchParams.get("year") ?? "");
   let month = $state<number | undefined>(parseMonthParam(page.url.searchParams.get("month")));
   let providerId = $state<number | undefined>(parseIntParam(page.url.searchParams.get("provider")));
-  let companyId = $state<number | undefined>(parseIntParam(page.url.searchParams.get("company")));
+  let companyIds = $state(readCompanyIds(page.url.searchParams));
   let channelName = $state(page.url.searchParams.get("channel") ?? "");
   let sort = $state<SortKey>(parseSortParam(page.url.searchParams.get("sort")));
   let period = $state<PeriodKey>(parsePeriodParam(page.url.searchParams.get("period")));
@@ -64,19 +65,17 @@
   let lastUrlSearch = page.url.search;
   // Pages to load on the next full fetch; only a URL (initial or Back) asks for more than 1.
   let restorePages = parsePageParam(page.url.searchParams.get("page"));
-  let fetchToken = 0;
-  let lastRequest: { key: string; opts: SearchFilterOptions } | undefined;
+  let lastRequest: { key: string; opts: SearchFilterOptions; signal: AbortSignal } | undefined;
 
   async function loadMore() {
     if (!lastRequest || loadingMore) return;
-    const { key, opts } = lastRequest;
-    const token = fetchToken;
+    const { key, opts, signal } = lastRequest;
     const next = pageCount + 1;
     loadingMore = true;
     loadMoreError = "";
     try {
-      const res = await searchOrDiscover(key, opts, next);
-      if (token !== fetchToken) return;
+      const res = await searchOrDiscover(key, opts, next, signal);
+      if (signal.aborted) return;
       results = dedupeMedia([...results, ...res.items]);
       hasMore = res.hasMore;
       pageCount = next;
@@ -85,9 +84,9 @@
       lastUrlSearch = `?${params}`;
       goto(`/search${lastUrlSearch}`, { replace: true, reset: false });
     } catch (err) {
-      if (token === fetchToken) loadMoreError = err instanceof Error ? err.message : "Load failed";
+      if (!signal.aborted) loadMoreError = err instanceof Error ? err.message : "Load failed";
     } finally {
-      loadingMore = false;
+      if (!signal.aborted) loadingMore = false;
     }
   }
 
@@ -103,7 +102,7 @@
     year = params.get("year") ?? "";
     month = parseMonthParam(params.get("month"));
     providerId = parseIntParam(params.get("provider"));
-    companyId = parseIntParam(params.get("company"));
+    companyIds = readCompanyIds(params);
     channelName = params.get("channel") ?? "";
     sort = parseSortParam(params.get("sort"));
     period = parsePeriodParam(params.get("period"));
@@ -119,12 +118,14 @@
     const currentYear = year.trim();
     const currentMonth = month;
     const currentProvider = providerId;
-    const currentCompany = companyId;
+    const currentCompanies = companyIds;
     const currentSort = sort;
     const currentPeriod = period;
     const currentHdOnly = hdOnly;
 
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
+    loadingMore = false;
     loading = true;
     error = "";
 
@@ -144,9 +145,9 @@
       else params.delete("month");
       if (currentProvider) params.set("provider", String(currentProvider));
       else params.delete("provider");
-      if (currentCompany) params.set("company", String(currentCompany));
-      else params.delete("company");
-      if (!currentProvider && !currentCompany) params.delete("channel");
+      params.delete("company");
+      for (const id of currentCompanies) params.append("company", String(id));
+      if (!currentProvider) params.delete("channel");
       if (currentSort !== "popular") params.set("sort", currentSort);
       else params.delete("sort");
       if (currentPeriod !== "all") params.set("period", currentPeriod);
@@ -169,32 +170,31 @@
         year: validYear,
         month: currentMonth,
         providerId: currentProvider,
-        companyId: currentCompany,
+        companyIds: currentCompanies,
         sort: currentSort,
         period: currentPeriod,
         hdOnly: currentHdOnly,
       };
-      fetchToken++;
-      lastRequest = { key, opts };
+      lastRequest = { key, opts, signal };
       loadMoreError = "";
-      Promise.all(Array.from({ length: pages }, (_, i) => searchOrDiscover(key, opts, i + 1)))
+      Promise.all(Array.from({ length: pages }, (_, i) => searchOrDiscover(key, opts, i + 1, signal)))
         .then((all) => {
-          if (cancelled) return;
+          if (signal.aborted) return;
           results = dedupeMedia(all.flatMap((res) => res.items));
           hasMore = all[all.length - 1].hasMore;
           pageCount = pages;
         })
         .catch((err) => {
-          if (cancelled) return;
+          if (signal.aborted) return;
           error = err instanceof Error ? err.message : "Search failed";
         })
         .finally(() => {
-          if (!cancelled) loading = false;
+          if (!signal.aborted) loading = false;
         });
     }, 240);
 
     return () => {
-      cancelled = true;
+      controller.abort();
       clearTimeout(timer);
     };
   });
@@ -210,11 +210,11 @@
     bind:sort
     bind:period
     bind:hdOnly
-    hasChannel={Boolean(providerId || companyId)}
+    bind:companyIds
+    hasChannel={Boolean(providerId)}
     {channelName}
     onClearChannel={() => {
       providerId = undefined;
-      companyId = undefined;
       channelName = "";
     }}
   />
@@ -228,23 +228,23 @@
     <p class="status" role="status" aria-live="polite">Searching...</p>
   {:else if results.length === 0}
     <div class="empty-state">
-      <h3>No matching titles</h3>
-      <p>Try a different search term or clear one of your filters.</p>
+      <h3>{hasMore ? "No matches on these pages" : "No matching titles"}</h3>
+      <p>{hasMore ? "Load more titles or adjust your filters." : "Try a different search term or clear one of your filters."}</p>
     </div>
   {:else}
-    <div class="grid">
+    <div class="grid" aria-busy={loading}>
       {#each results as item (`${item.mediaType}-${item.id}`)}
         <MediaCard {item} />
       {/each}
     </div>
-    {#if hasMore}
-      <div class="load-more">
-        <button type="button" class="btn btn-secondary" onclick={loadMore} disabled={loading || loadingMore}>
-          {loadingMore ? "Loading..." : "Load more"}
-        </button>
-        {#if loadMoreError}<p class="load-more-error" role="alert">{loadMoreError}</p>{/if}
-      </div>
-    {/if}
+  {/if}
+  {#if hasMore && !error}
+    <div class="load-more">
+      <button type="button" class="btn btn-secondary" onclick={loadMore} disabled={loading || loadingMore}>
+        {loadingMore ? "Loading..." : "Load more"}
+      </button>
+      {#if loadMoreError}<p class="load-more-error" role="alert">{loadMoreError}</p>{/if}
+    </div>
   {/if}
 </div>
 
@@ -274,6 +274,11 @@
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 10px;
+  }
+
+  .grid[aria-busy="true"] {
+    opacity: 0.5;
+    transition: opacity 160ms ease 300ms;
   }
 
   @media (max-width: 1180px) { .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }

@@ -1,5 +1,6 @@
 <script lang="ts">
   import ChannelRow from "#lib/components/ChannelRow.svelte";
+  import StudioRow from "#lib/components/StudioRow.svelte";
   import CollectionRow from "#lib/components/CollectionRow.svelte";
   import HeroBanner from "#lib/components/HeroBanner.svelte";
   import MediaCard from "#lib/components/MediaCard.svelte";
@@ -120,6 +121,7 @@
     {/if}
 
     <ChannelRow {channels} />
+    <StudioRow home />
 
     <CollectionRow apiKey={appStore.apiKey} />
 
