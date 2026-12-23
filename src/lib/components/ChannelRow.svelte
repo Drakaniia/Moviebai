@@ -1,16 +1,19 @@
 <script lang="ts">
-  import { tmdbImage, type ChannelItem } from "#lib/tmdb";
+  import { mediaImageUrl } from "#lib/image-cache.svelte";
+  import { appStore } from "#lib/state.svelte";
+  import type { ChannelItem } from "#lib/tmdb";
 
   let { channels }: { channels: ChannelItem[] } = $props();
 
   let scroller = $state<HTMLDivElement | null>(null);
   let failedIds = $state<Record<string, boolean>>({});
+  const tvMode = $derived(appStore.tvMode);
 
   function nudge(direction: -1 | 1) {
     if (!scroller) return;
     scroller.scrollBy({
       left: direction * Math.max(260, scroller.clientWidth * 0.75),
-      behavior: "smooth",
+      behavior: tvMode ? "instant" : "smooth",
     });
   }
 
@@ -28,29 +31,33 @@
     <div class="of-browse-rail__head">
       <h2 class="of-browse-rail__title">Explore Channels</h2>
 
-      <div class="of-browse-rail__arrows">
-        <button
-          type="button"
-          class="of-browse-rail__arrow"
-          aria-label="Scroll Explore Channels left"
-          onclick={() => nudge(-1)}
-        >
-          ‹
-        </button>
-        <button
-          type="button"
-          class="of-browse-rail__arrow"
-          aria-label="Scroll Explore Channels right"
-          onclick={() => nudge(1)}
-        >
-          ›
-        </button>
-      </div>
+      {#if !tvMode}
+        <div class="of-browse-rail__arrows">
+          <button
+            type="button"
+            class="of-browse-rail__arrow"
+            aria-label="Scroll Explore Channels left"
+            onclick={() => nudge(-1)}
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            class="of-browse-rail__arrow"
+            aria-label="Scroll Explore Channels right"
+            onclick={() => nudge(1)}
+          >
+            ›
+          </button>
+        </div>
+      {/if}
     </div>
 
     <div class="channels-viewport" bind:this={scroller}>
       {#each channels as channel (channel.id)}
-        {@const logoUrl = !failedIds[channel.id] ? tmdbImage(channel.logoPath, "w342") : null}
+        {@const logoUrl = !failedIds[channel.id]
+          ? (channel.localLogo ?? mediaImageUrl(channel.logoPath, "w342", "w185", tvMode, 128))
+          : null}
         <a class="channel-card" href={channelHref(channel)} aria-label="Explore {channel.name}">
           <div class="channel-box" class:is-company={Boolean(channel.companyId)}>
             {#if logoUrl}
@@ -60,6 +67,7 @@
                 width="104"
                 height="104"
                 loading="lazy"
+                decoding="async"
                 onerror={() => {
                   failedIds = { ...failedIds, [channel.id]: true };
                 }}

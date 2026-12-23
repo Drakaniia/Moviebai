@@ -21,11 +21,13 @@
 
   $effect(() => {
     const key = appStore.apiKey;
+    const tvMode = appStore.tvMode;
     let cancelled = false;
     loading = true;
     error = "";
 
-    Promise.all([fetchHomeCatalog(key), fetchExploreChannels(key)])
+    const channelTask = tvMode ? Promise.resolve(EXPLORE_CHANNELS) : fetchExploreChannels(key);
+    Promise.all([fetchHomeCatalog(key), channelTask])
       .then(([data, channelList]) => {
         if (cancelled) return;
         catalog = data;
@@ -101,14 +103,16 @@
                   entry.season ? `&s=${entry.season}&e=${entry.episode ?? 1}` : ""
                 }`}
               />
-              <button
-                type="button"
-                class="continue-dismiss"
-                aria-label={`Remove ${entry.title} from Continue Watching`}
-                onclick={() => appStore.removeProgress(entry.id, entry.mediaType)}
-              >
-                ×
-              </button>
+              {#if !appStore.tvMode}
+                <button
+                  type="button"
+                  class="continue-dismiss"
+                  aria-label={`Remove ${entry.title} from Continue Watching`}
+                  onclick={() => appStore.removeProgress(entry.id, entry.mediaType)}
+                >
+                  ×
+                </button>
+              {/if}
             </div>
           {/each}
         </div>

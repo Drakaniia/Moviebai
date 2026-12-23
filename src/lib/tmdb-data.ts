@@ -217,23 +217,24 @@ export interface ChannelItem {
   providerId?: number;
   companyId?: number;
   logoPath: string | null;
+  localLogo?: string;
   monogram: string;
 }
 
 export const EXPLORE_CHANNELS: ChannelItem[] = [
-  { id: "netflix", name: "Netflix", providerId: 8, logoPath: null, monogram: "N" },
-  { id: "disney-plus", name: "Disney+", providerId: 337, logoPath: null, monogram: "D+" },
-  { id: "hbo-max", name: "HBO Max", providerId: 1899, logoPath: null, monogram: "HBO" },
-  { id: "prime-video", name: "Prime Video", providerId: 9, logoPath: null, monogram: "Prime" },
-  { id: "apple-tv", name: "Apple TV+", providerId: 350, logoPath: null, monogram: "tv+" },
-  { id: "hulu", name: "Hulu", providerId: 15, logoPath: null, monogram: "hulu" },
-  { id: "paramount-plus", name: "Paramount+", providerId: 531, logoPath: null, monogram: "P+" },
-  { id: "peacock", name: "Peacock", providerId: 386, logoPath: null, monogram: "Peacock" },
-  { id: "crunchyroll", name: "Crunchyroll", providerId: 283, logoPath: null, monogram: "CR" },
-  { id: "tubi", name: "Tubi", providerId: 73, logoPath: null, monogram: "tubi" },
-  { id: "pluto-tv", name: "Pluto TV", providerId: 300, logoPath: null, monogram: "Pluto" },
-  { id: "starz", name: "Starz", providerId: 43, logoPath: null, monogram: "STARZ" },
-  { id: "amc-plus", name: "AMC+", providerId: 526, logoPath: null, monogram: "AMC+" },
-  { id: "mgm-plus", name: "MGM+", providerId: 34, logoPath: null, monogram: "MGM+" },
-  { id: "marvel", name: "Marvel", companyId: 420, logoPath: "/hUzeosd33nzE5MCNsZxCGEKTXaQ.png", monogram: "MARVEL" },
+  { id: "netflix", name: "Netflix", providerId: 8, logoPath: null, localLogo: "/channels/netflix.webp", monogram: "N" },
+  { id: "disney-plus", name: "Disney+", providerId: 337, logoPath: null, localLogo: "/channels/disney-plus.webp", monogram: "D+" },
+  { id: "hbo-max", name: "HBO Max", providerId: 1899, logoPath: null, localLogo: "/channels/hbo-max.webp", monogram: "HBO" },
+  { id: "prime-video", name: "Prime Video", providerId: 9, logoPath: null, localLogo: "/channels/prime-video.webp", monogram: "Prime" },
+  { id: "apple-tv", name: "Apple TV+", providerId: 350, logoPath: null, localLogo: "/channels/apple-tv.webp", monogram: "tv+" },
+  { id: "hulu", name: "Hulu", providerId: 15, logoPath: null, localLogo: "/channels/hulu.webp", monogram: "hulu" },
+  { id: "paramount-plus", name: "Paramount+", providerId: 531, logoPath: null, localLogo: "/channels/paramount-plus.webp", monogram: "P+" },
+  { id: "peacock", name: "Peacock", providerId: 386, logoPath: null, localLogo: "/channels/peacock.webp", monogram: "Peacock" },
+  { id: "crunchyroll", name: "Crunchyroll", providerId: 283, logoPath: null, localLogo: "/channels/crunchyroll.webp", monogram: "CR" },
+  { id: "tubi", name: "Tubi", providerId: 73, logoPath: null, localLogo: "/channels/tubi.webp", monogram: "tubi" },
+  { id: "pluto-tv", name: "Pluto TV", providerId: 300, logoPath: null, localLogo: "/channels/pluto-tv.webp", monogram: "Pluto" },
+  { id: "starz", name: "Starz", providerId: 43, logoPath: null, localLogo: "/channels/starz.webp", monogram: "STARZ" },
+  { id: "amc-plus", name: "AMC+", providerId: 526, logoPath: null, localLogo: "/channels/amc-plus.webp", monogram: "AMC+" },
+  { id: "mgm-plus", name: "MGM+", providerId: 34, logoPath: null, localLogo: "/channels/mgm-plus.webp", monogram: "MGM+" },
+  { id: "marvel", name: "Marvel", companyId: 420, logoPath: "/hUzeosd33nzE5MCNsZxCGEKTXaQ.png", localLogo: "/channels/marvel.webp", monogram: "MARVEL" },
 ];
