@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { tmdbImage } from "#lib/tmdb";
+  import { mediaImageUrl } from "#lib/image-cache.svelte";
+  import { appStore } from "#lib/state.svelte";
   import type { Episode, SeasonSummary } from "#lib/types";
 
   let {
@@ -19,6 +20,8 @@
     error: string;
     onSelect: (season: number, episode: number) => void;
   } = $props();
+
+  const tvMode = $derived(appStore.tvMode);
 </script>
 
 <section class="episodes-section">
@@ -53,8 +56,15 @@
           onclick={() => onSelect(selectedSeason, ep.episodeNumber)}
         >
           <div class="ep-still">
-            {#if tmdbImage(ep.stillPath, "w342")}
-              <img src={tmdbImage(ep.stillPath, "w342")} alt="" width="112" height="63" loading="lazy" />
+            {#if mediaImageUrl(ep.stillPath, "w342", "w185", tvMode, 160)}
+              <img
+                src={mediaImageUrl(ep.stillPath, "w342", "w185", tvMode, 160)}
+                alt=""
+                width="112"
+                height="63"
+                loading="lazy"
+                decoding="async"
+              />
             {:else}
               <span>E{ep.episodeNumber}</span>
             {/if}

@@ -1,7 +1,8 @@
 <script lang="ts">
   import QualityBadge from "#lib/components/QualityBadge.svelte";
+  import { mediaImageUrl } from "#lib/image-cache.svelte";
   import { appStore } from "#lib/state.svelte";
-  import { genreNames, tmdbImage } from "#lib/tmdb";
+  import { genreNames } from "#lib/tmdb";
   import type { MediaItem } from "#lib/types";
   import type { HeroTrailerController } from "./hero-trailer.svelte";
 
@@ -25,7 +26,8 @@
     trailer: HeroTrailerController;
   } = $props();
 
-  const bgUrl = $derived(tmdbImage(item.backdropPath || item.posterPath, "w1280"));
+  const tvMode = $derived(appStore.tvMode);
+  const bgUrl = $derived(mediaImageUrl(item.backdropPath || item.posterPath, "w1280", "w780", tvMode, 780));
   const genres = $derived(genreNames(item.genreIds, 3));
   const score = $derived(item.voteAverage);
   const saved = $derived(appStore.isInWatchlist(item.id, item.mediaType));
@@ -55,11 +57,12 @@
       width="1280"
       height="720"
       class="of-home-hero__bg"
-      fetchpriority={idx === 0 ? "high" : undefined}
-      loading={idx === 0 ? undefined : "lazy"}
+      decoding="async"
+      fetchpriority={idx === 0 || tvMode ? "high" : undefined}
+      loading={idx === 0 || tvMode ? undefined : "lazy"}
     />
   {/if}
-  {#if isActive && trailerKey}
+  {#if !tvMode && isActive && trailerKey}
     <div class="of-home-hero__trailer" class:is-loaded={trailer.loaded} aria-hidden="true">
       {#key `${item.mediaType}-${item.id}-${trailerKey}`}
         <iframe
@@ -125,40 +128,42 @@
         </svg>
       </a>
 
-      <a
-        href="/watch?type={item.mediaType}&id={item.id}#details"
-        class="of-home-hero__icon-btn"
-        aria-label="Details for {item.title}"
-        title="More info"
-        tabindex={isActive ? 0 : -1}
-      >
-        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-          <circle cx="12" cy="12" r="9" />
-          <path d="M12 11v5M12 8h.01" stroke-linecap="round" />
-        </svg>
-      </a>
-
-      <button
-        type="button"
-        class="of-home-hero__icon-btn of-home-hero__heart"
-        class:is-saved={saved}
-        aria-label={saved ? "Remove from My List" : "Add to My List"}
-        aria-pressed={saved}
-        tabindex={isActive ? 0 : -1}
-        onclick={() => appStore.toggleWatchlist(item)}
-      >
-        <svg
-          viewBox="0 0 24 24"
-          width="18"
-          height="18"
-          fill={saved ? "currentColor" : "none"}
-          stroke="currentColor"
-          stroke-width="1.8"
-          aria-hidden="true"
+      {#if !tvMode}
+        <a
+          href="/watch?type={item.mediaType}&id={item.id}#details"
+          class="of-home-hero__icon-btn"
+          aria-label="Details for {item.title}"
+          title="More info"
+          tabindex={isActive ? 0 : -1}
         >
-          <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-        </svg>
-      </button>
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 11v5M12 8h.01" stroke-linecap="round" />
+          </svg>
+        </a>
+
+        <button
+          type="button"
+          class="of-home-hero__icon-btn of-home-hero__heart"
+          class:is-saved={saved}
+          aria-label={saved ? "Remove from My List" : "Add to My List"}
+          aria-pressed={saved}
+          tabindex={isActive ? 0 : -1}
+          onclick={() => appStore.toggleWatchlist(item)}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            width="18"
+            height="18"
+            fill={saved ? "currentColor" : "none"}
+            stroke="currentColor"
+            stroke-width="1.8"
+            aria-hidden="true"
+          >
+            <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+          </svg>
+        </button>
+      {/if}
 
       <QualityBadge {item} class="of-home-hero__quality" />
     </div>

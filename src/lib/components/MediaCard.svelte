@@ -1,7 +1,8 @@
 <script lang="ts">
   import QualityBadge from "#lib/components/QualityBadge.svelte";
+  import { mediaImageUrl } from "#lib/image-cache.svelte";
   import { appStore } from "#lib/state.svelte";
-  import { genreNames, tmdbImage } from "#lib/tmdb";
+  import { genreNames } from "#lib/tmdb";
   import type { MediaItem } from "#lib/types";
 
   let {
@@ -18,12 +19,13 @@
     rank?: number;
   } = $props();
 
+  const tvMode = $derived(appStore.tvMode);
   const link = $derived(href || `/watch?type=${item.mediaType}&id=${item.id}`);
   const backdrop = $derived(
-    tmdbImage(item.backdropPath || item.posterPath, "w780"),
+    mediaImageUrl(item.backdropPath || item.posterPath, "w780", "w342", tvMode, 342),
   );
   const poster = $derived(
-    tmdbImage(item.posterPath || item.backdropPath, "w500"),
+    tvMode ? null : mediaImageUrl(item.posterPath || item.backdropPath, "w500", "w185", false, 185),
   );
   const year = $derived(item.releaseDate ? item.releaseDate.slice(0, 4) : "");
   const genres = $derived(genreNames(item.genreIds, 3));
@@ -46,14 +48,24 @@
   <a href={link} class="of-media-card__link" aria-label={item.title}>
     <div
       class="of-media-card__backdrop"
-      style={[
+      style={tvMode ? "" : [
         backdrop ? `--card-backdrop: url("${backdrop}")` : "",
         poster ? `--card-poster: url("${poster}")` : "",
       ]
         .filter(Boolean)
         .join("; ")}
     >
-      {#if !backdrop}
+      {#if tvMode && backdrop}
+        <img
+          src={backdrop}
+          alt=""
+          width="342"
+          height="192"
+          loading="lazy"
+          decoding="async"
+          class="of-media-card__img"
+        />
+      {:else if !backdrop}
         <span class="backdrop-fallback">{item.title}</span>
       {/if}
     </div>
@@ -68,62 +80,68 @@
       <span class="of-media-card__title-fallback">{item.title}</span>
     </div>
 
-    <div class="of-media-card__info">
-      <h3 class="of-media-card__title">{item.title}</h3>
-      <div class="of-media-card__meta">
-        {#if item.voteAverage > 0}
-          <span class="meta-rating" style="color: {ratingColor}">★ {item.voteAverage.toFixed(1)}</span>
-        {/if}
-        {#if subtitle}
-          <span>{subtitle}</span>
-        {:else}
-          <span>{item.mediaType === "tv" ? "TV Series" : "Movie"}</span>
-        {/if}
-        {#if year}
-          <span>{year}</span>
-        {/if}
+    {#if !tvMode}
+      <div class="of-media-card__info">
+        <h3 class="of-media-card__title">{item.title}</h3>
+        <div class="of-media-card__meta">
+          {#if item.voteAverage > 0}
+            <span class="meta-rating" style="color: {ratingColor}">★ {item.voteAverage.toFixed(1)}</span>
+          {/if}
+          {#if subtitle}
+            <span>{subtitle}</span>
+          {:else}
+            <span>{item.mediaType === "tv" ? "TV Series" : "Movie"}</span>
+          {/if}
+          {#if year}
+            <span>{year}</span>
+          {/if}
+        </div>
+        <div class="of-media-card__bottom">
+          <span class="of-media-card__genres">
+            {genres.length > 0 ? genres.join(", ") : item.mediaType === "tv" ? "Series" : "Cinema"}
+          </span>
+          <QualityBadge {item} class="of-media-card__quality" />
+        </div>
       </div>
-      <div class="of-media-card__bottom">
-        <span class="of-media-card__genres">
-          {genres.length > 0 ? genres.join(", ") : item.mediaType === "tv" ? "Series" : "Cinema"}
-        </span>
-        <QualityBadge {item} class="of-media-card__quality" />
-      </div>
-    </div>
+    {/if}
 
     {#if clampedProgress > 0}
       <div class="progress-track">
         <div class="progress-fill" style="width: {clampedProgress}%"></div>
       </div>
     {/if}
-    <span class="of-media-card__play" aria-hidden="true"></span>
+    {#if !tvMode}
+      <span class="of-media-card__play" aria-hidden="true"></span>
+    {/if}
   </a>
 
-  <button
-    type="button"
-    class="of-media-card__heart"
-    class:is-ranked={rank > 0}
-    class:is-saved={saved}
-    aria-label={saved ? `Remove ${item.title} from My List` : `Add ${item.title} to My List`}
-    aria-pressed={saved}
-    onclick={(e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      appStore.toggleWatchlist(item);
-    }}
-  >
-    <svg
-      viewBox="0 0 24 24"
-      width="15"
-      height="15"
-      fill={saved ? "currentColor" : "none"}
-      stroke="currentColor"
-      stroke-width="2"
-      aria-hidden="true"
+  {#if !tvMode}
+    <button
+      type="button"
+      class="of-media-card__heart"
+      class:is-ranked={rank > 0}
+      class:is-saved={saved}
+      aria-label={saved ? `Remove ${item.title} from My List` : `Add ${item.title} to My List`}
+      aria-pressed={saved}
+      onclick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        appStore.toggleWatchlist(item);
+      }}
     >
-      <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-    </svg>
-  </button>
+      <svg
+        viewBox="0 0 24 24"
+        width="15"
+        height="15"
+        fill={saved ? "currentColor" : "none"}
+        stroke="currentColor"
+        stroke-width="2"
+        aria-hidden="true"
+      >
+        <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+      </svg>
+    </button>
+  {/if}
 </article>
 
 <style>
@@ -156,6 +174,14 @@
     background-repeat: no-repeat;
     filter: none;
     transition: filter 280ms ease;
+  }
+
+  .of-media-card__img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 22%;
+    display: block;
   }
 
   .of-media-card:hover .of-media-card__backdrop,
@@ -229,6 +255,18 @@
   .of-media-card:hover .of-media-card__logo,
   .of-media-card:focus-within .of-media-card__logo {
     opacity: 0;
+  }
+
+  :global(html.tv-mode) .of-media-card:focus-within .of-media-card__logo {
+    opacity: 1;
+  }
+
+  :global(html.tv-mode) .of-media-card:focus-within .of-media-card__backdrop {
+    filter: none;
+  }
+
+  :global(html.tv-mode) .of-media-card__logo {
+    right: 12px;
   }
 
   .of-media-card__title-fallback {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import MediaCard from "./MediaCard.svelte";
+  import { appStore } from "#lib/state.svelte";
   import type { MediaItem } from "#lib/types";
 
   let {
@@ -13,14 +14,15 @@
   } = $props();
 
   let scroller = $state<HTMLDivElement | null>(null);
-  const chars = $derived(Array.from(title));
+  const tvMode = $derived(appStore.tvMode);
+  const chars = $derived(tvMode ? [] : Array.from(title));
   const twoRow = $derived(items.length >= 6);
 
   function nudge(direction: -1 | 1) {
     if (!scroller) return;
     scroller.scrollBy({
       left: direction * Math.max(300, scroller.clientWidth * 0.8),
-      behavior: "smooth",
+      behavior: tvMode ? "instant" : "smooth",
     });
   }
 </script>
@@ -28,32 +30,36 @@
 {#if items.length > 0}
   <div class="of-browse-rail">
     <div class="of-browse-rail__head">
-      <h2 class="of-browse-rail__title" aria-label={title}>
-        {#each chars as ch, i (i)}
-          <span class="of-browse-rail__title-char" style="--i: {i}" aria-hidden="true">
-            {ch === " " ? "\u00A0" : ch}
-          </span>
-        {/each}
-      </h2>
+      {#if tvMode}
+        <h2 class="of-browse-rail__title">{title}</h2>
+      {:else}
+        <h2 class="of-browse-rail__title" aria-label={title}>
+          {#each chars as ch, i (i)}
+            <span class="of-browse-rail__title-char" style="--i: {i}" aria-hidden="true">
+              {ch === " " ? "\u00A0" : ch}
+            </span>
+          {/each}
+        </h2>
 
-      <div class="of-browse-rail__arrows">
-        <button
-          type="button"
-          class="of-browse-rail__arrow of-browse-rail__arrow--prev"
-          aria-label="Scroll {title} left"
-          onclick={() => nudge(-1)}
-        >
-          ‹
-        </button>
-        <button
-          type="button"
-          class="of-browse-rail__arrow of-browse-rail__arrow--next"
-          aria-label="Scroll {title} right"
-          onclick={() => nudge(1)}
-        >
-          ›
-        </button>
-      </div>
+        <div class="of-browse-rail__arrows">
+          <button
+            type="button"
+            class="of-browse-rail__arrow of-browse-rail__arrow--prev"
+            aria-label="Scroll {title} left"
+            onclick={() => nudge(-1)}
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            class="of-browse-rail__arrow of-browse-rail__arrow--next"
+            aria-label="Scroll {title} right"
+            onclick={() => nudge(1)}
+          >
+            ›
+          </button>
+        </div>
+      {/if}
     </div>
 
     <div

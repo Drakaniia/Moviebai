@@ -1,6 +1,5 @@
 <script lang="ts">
   import { isTauriRuntime } from "#lib/proxy";
-  import { isAndroidTv } from "#lib/tv";
   import { appStore } from "#lib/state.svelte";
 
   let {
@@ -72,7 +71,7 @@
       <span>MY LIST {#if appStore.watchlist.length > 0}({appStore.watchlist.length}){/if}</span>
       <span class="drawer-chev">›</span>
     </button>
-    {#if isTauriRuntime() && !isAndroidTv()}
+    {#if isTauriRuntime() && !appStore.tvMode}
       <button type="button" class="drawer-link" class:is-active={isActive("/downloads")} onclick={() => onNavigate("/downloads")}>
         <span class="drawer-dot"></span>
         <span>DOWNLOADS</span>

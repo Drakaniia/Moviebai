@@ -2,6 +2,7 @@
   import { goto } from "$app/navigation";
   import Menu from "#lib/components/ui/Menu.svelte";
   import Toggle from "#lib/components/ui/Toggle.svelte";
+  import { appStore } from "#lib/state.svelte";
   import { watchParty } from "#lib/watch-party.svelte";
   import type { StreamSource, SubtitleTrack } from "#lib/types";
 
@@ -40,6 +41,7 @@
   let joinCode = $state("");
   let fileInput = $state<HTMLInputElement>();
   let lastSub = 0;
+  const tvMode = $derived(appStore.tvMode);
 
   function nextServer() {
     const index = allSources.findIndex((source) => source.id === activeSource?.id);
@@ -107,14 +109,16 @@
         selected={String(activeSubIndex)}
         items={[
           ...allSubtitles.map((sub, idx) => ({ label: sub.label, value: String(idx) })),
-          { label: "Load .srt / .vtt file…", value: "file" },
+          ...(tvMode ? [] : [{ label: "Load .srt / .vtt file…", value: "file" }]),
         ]}
         onselect={(v) => (v === "file" ? fileInput?.click() : onSelectSubtitle(Number(v)))}
       >{allSubtitles[activeSubIndex]?.label ?? "Subtitles"}</Menu>
-      <input bind:this={fileInput} type="file" accept=".srt,.vtt,text/vtt" onchange={onSubtitleFile} hidden />
+      {#if !tvMode}
+        <input bind:this={fileInput} type="file" accept=".srt,.vtt,text/vtt" onchange={onSubtitleFile} hidden />
+      {/if}
     {/if}
 
-    {#if activeSource && !watchParty.role}
+    {#if !tvMode && activeSource && !watchParty.role}
       <form class="party" onsubmit={(e) => { e.preventDefault(); joinParty(); }}>
         <button type="button" class="btn btn-secondary" onclick={hostParty}>Watch party</button>
         <input bind:value={joinCode} maxlength="6" placeholder="Code" aria-label="Watch party code" />

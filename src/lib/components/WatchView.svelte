@@ -6,13 +6,15 @@
   import VideoPlayer from "#lib/components/VideoPlayer.svelte";
   import WatchDetails from "#lib/components/WatchDetails.svelte";
   import WatchEpisodes from "#lib/components/WatchEpisodes.svelte";
+  import { mediaImageUrl } from "#lib/image-cache.svelte";
   import { landscapeFullscreen } from "#lib/fullscreen";
   import { appStore } from "#lib/state.svelte";
-  import { fetchMediaDetail, fetchSeasonEpisodes, tmdbImage } from "#lib/tmdb";
+  import { fetchMediaDetail, fetchSeasonEpisodes } from "#lib/tmdb";
   import { buildDownloadItem, loadOrderedStreams } from "#lib/watch-helpers";
   import type { OnlineSubtitleQuery } from "#lib/subtitles";
   import type { Episode, MediaDetail, MediaType, StreamSource } from "#lib/types";
 
+  const tvMode = $derived(appStore.tvMode);
   const mediaType = $derived<MediaType>(
     page.url.searchParams.get("type") === "tv" ? "tv" : "movie",
   );
@@ -180,6 +182,7 @@
       useProxy,
       defaultServerId,
       party,
+      tvMode,
     })
       .then((res) => {
         if (cancelled) return;
@@ -239,10 +242,10 @@
 </script>
 
 <div class="watch-shell">
-  {#if detail && tmdbImage(detail.backdropPath || detail.posterPath, "w1280")}
+  {#if !tvMode && detail && mediaImageUrl(detail.backdropPath || detail.posterPath, "w1280", "w780", false, 780)}
     <div
       class="watch-backdrop"
-      style={`background-image: url("${tmdbImage(detail.backdropPath || detail.posterPath, "w1280")}")`}
+      style={`background-image: url("${mediaImageUrl(detail.backdropPath || detail.posterPath, "w1280", "w780", false, 780)}")`}
       aria-hidden="true"
     ></div>
   {/if}
@@ -267,27 +270,29 @@
             {/if}
           </h1>
         </div>
-        <div class="header-actions">
-          {#if detail.trailerKey}
+        {#if !tvMode}
+          <div class="header-actions">
+            {#if detail.trailerKey}
+              <button
+                type="button"
+                class="btn btn-secondary"
+                onclick={() => (showTrailer = !showTrailer)}
+              >
+                {showTrailer ? "Back to Player" : "▶ Trailer"}
+              </button>
+            {/if}
             <button
               type="button"
               class="btn btn-secondary"
-              onclick={() => (showTrailer = !showTrailer)}
+              onclick={() => detail && appStore.toggleWatchlist(detail)}
             >
-              {showTrailer ? "Back to Player" : "▶ Trailer"}
+              {inWatchlist ? "♥ In My List" : "♡ My List"}
             </button>
-          {/if}
-          <button
-            type="button"
-            class="btn btn-secondary"
-            onclick={() => detail && appStore.toggleWatchlist(detail)}
-          >
-            {inWatchlist ? "♥ In My List" : "♡ My List"}
-          </button>
-        </div>
+          </div>
+        {/if}
       </div>
 
-      {#if showTrailer && detail.trailerKey}
+      {#if !tvMode && showTrailer && detail.trailerKey}
         <div class="trailer-wrap" use:landscapeFullscreen={{ active: true, tv: appStore.tvMode }}>
           <iframe
             src="https://www.youtube-nocookie.com/embed/{detail.trailerKey}?autoplay=1&rel=0&modestbranding=1&iv_load_policy=3"
@@ -301,11 +306,11 @@
         {#key `${detail.mediaType}:${detail.id}`}
           <VideoPlayer
             sources={streams}
-            poster={tmdbImage(detail.backdropPath || detail.posterPath, "w1280")}
+            poster={mediaImageUrl(detail.backdropPath || detail.posterPath, "w1280", "w780", tvMode, 780)}
             initialPosition={resumeSeconds}
             loadingSources={loadingStreams}
             {hasNextEpisode}
-            {downloadItem}
+            downloadItem={tvMode ? undefined : downloadItem}
             {subtitleQuery}
             onProgress={recordProgress}
             onNextEpisode={playNextEpisode}
@@ -313,7 +318,7 @@
         {/key}
       {/if}
 
-      {#if providerErrors.length > 0}
+      {#if !tvMode && providerErrors.length > 0}
         <div class="provider-warnings">
           {#each providerErrors as err}
             <span>{err.provider}: {err.message}</span>

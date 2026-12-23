@@ -99,7 +99,7 @@ function moveFocus(dir: Direction): boolean {
   }
   if (!next) return false;
   next.focus({ preventScroll: true });
-  next.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+  next.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
   return true;
 }
 

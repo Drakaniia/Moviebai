@@ -2,8 +2,9 @@
   import { untrack } from "svelte";
   import HeroSlide from "#lib/components/HeroSlide.svelte";
   import { HeroTrailerController } from "#lib/components/hero-trailer.svelte";
+  import { mediaImageUrl } from "#lib/image-cache.svelte";
   import { appStore } from "#lib/state.svelte";
-  import { fetchTrailerKey, tmdbImage } from "#lib/tmdb";
+  import { fetchTrailerKey } from "#lib/tmdb";
   import type { MediaItem } from "#lib/types";
 
   let {
@@ -29,16 +30,22 @@
     return items.slice(0, 10);
   });
 
+  const tvMode = $derived(appStore.tvMode);
   const activeItem = $derived(activeList[index] ?? null);
-  const autoplayTrailers = $derived(appStore.settings.autoplayTrailers !== false);
+  const autoplayTrailers = $derived(!tvMode && appStore.settings.autoplayTrailers !== false);
   const activeTrailerKey = $derived(
     activeItem && autoplayTrailers ? (trailerKeys[`${activeItem.mediaType}-${activeItem.id}`] ?? null) : null,
   );
 
-  $effect(() => trailer.listen());
+  $effect(() => (tvMode ? undefined : trailer.listen()));
 
   function goTo(nextIndex: number, dir?: 1 | -1) {
     if (nextIndex === index || nextIndex < 0 || nextIndex >= activeList.length) return;
+    if (tvMode) {
+      index = nextIndex;
+      leavingIndex = -1;
+      return;
+    }
     slideDir = dir ?? (nextIndex > index ? 1 : -1);
     leavingIndex = index;
     index = nextIndex;
@@ -119,24 +126,39 @@
     aria-label="Featured showcase"
   >
     <div class="of-home-hero__stage">
-      {#each activeList as item, idx (`${kind}-${item.mediaType}-${item.id}`)}
-        <HeroSlide
-          {item}
-          {idx}
-          isActive={idx === index}
-          isEntering={idx === index && leavingIndex !== -1}
-          isLeaving={idx === leavingIndex}
-          isDirPrev={slideDir === -1}
-          trailerKey={idx === index ? activeTrailerKey : null}
-          {trailer}
-        />
-      {/each}
+      {#if tvMode && activeItem}
+        {#key `tv-${activeItem.mediaType}-${activeItem.id}`}
+          <HeroSlide
+            item={activeItem}
+            idx={index}
+            isActive={true}
+            isEntering={false}
+            isLeaving={false}
+            isDirPrev={false}
+            trailerKey={null}
+            {trailer}
+          />
+        {/key}
+      {:else}
+        {#each activeList as item, idx (`${kind}-${item.mediaType}-${item.id}`)}
+          <HeroSlide
+            {item}
+            {idx}
+            isActive={idx === index}
+            isEntering={idx === index && leavingIndex !== -1}
+            isLeaving={idx === leavingIndex}
+            isDirPrev={slideDir === -1}
+            trailerKey={idx === index ? activeTrailerKey : null}
+            {trailer}
+          />
+        {/each}
+      {/if}
     </div>
 
     {#if activeList.length > 1}
       <div class="of-home-hero__thumbs" role="tablist" aria-label="Featured posters">
         {#each activeList as item, idx (`thumb-${kind}-${item.id}`)}
-          {@const thumbUrl = tmdbImage(item.posterPath || item.backdropPath, "w342")}
+          {@const thumbUrl = mediaImageUrl(item.posterPath || item.backdropPath, "w342", "w185", tvMode, 128)}
           <button
             type="button"
             role="tab"
@@ -144,10 +166,12 @@
             class:is-active={idx === index}
             aria-selected={idx === index}
             aria-label="Show {item.title}"
-            style={thumbUrl ? `background-image: url("${thumbUrl}")` : ""}
+            style={!tvMode && thumbUrl ? `background-image: url("${thumbUrl}")` : ""}
             onclick={() => goTo(idx)}
           >
-            {#if !thumbUrl}
+            {#if tvMode && thumbUrl}
+              <img src={thumbUrl} alt="" width="64" height="96" loading="lazy" decoding="async" class="thumb-img" />
+            {:else if !thumbUrl}
               <span class="thumb-fallback">{item.title.slice(0, 2)}</span>
             {/if}
           </button>
@@ -155,32 +179,34 @@
       </div>
     {/if}
 
-    <div class="of-home-hero__kind-switch" role="tablist" aria-label="Showcase category">
-      <button
-        type="button"
-        role="tab"
-        class="of-home-hero__kind"
-        class:is-active={kind === "movie"}
-        aria-selected={kind === "movie"}
-        onclick={() => switchKind("movie")}
-      >
-        MOVIES
-      </button>
-      <button
-        type="button"
-        role="tab"
-        class="of-home-hero__kind"
-        class:is-active={kind === "tv"}
-        class:is-disabled={tvItems.length === 0}
-        disabled={tvItems.length === 0}
-        aria-selected={kind === "tv"}
-        onclick={() => switchKind("tv")}
-      >
-        TV SHOWS
-      </button>
-    </div>
+    {#if !tvMode}
+      <div class="of-home-hero__kind-switch" role="tablist" aria-label="Showcase category">
+        <button
+          type="button"
+          role="tab"
+          class="of-home-hero__kind"
+          class:is-active={kind === "movie"}
+          aria-selected={kind === "movie"}
+          onclick={() => switchKind("movie")}
+        >
+          MOVIES
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="of-home-hero__kind"
+          class:is-active={kind === "tv"}
+          class:is-disabled={tvItems.length === 0}
+          disabled={tvItems.length === 0}
+          aria-selected={kind === "tv"}
+          onclick={() => switchKind("tv")}
+        >
+          TV SHOWS
+        </button>
+      </div>
+    {/if}
 
-    {#if activeTrailerKey}
+    {#if !tvMode && activeTrailerKey}
       <button
         type="button"
         class="of-home-hero__mute"
@@ -324,6 +350,13 @@
     border-color: rgba(0, 207, 255, 0.92);
     box-shadow: 0 0 0 2px rgba(0, 207, 255, 0.26), 0 0 30px rgba(0, 207, 255, 0.46), 0 22px 60px rgba(0, 0, 0, 0.42);
     transform: translateY(-4px) scale(1.035);
+  }
+
+  .thumb-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
   }
 
   .thumb-fallback {

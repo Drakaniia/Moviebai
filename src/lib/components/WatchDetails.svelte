@@ -1,18 +1,23 @@
 <script lang="ts">
-  import { tmdbImage } from "#lib/tmdb";
+  import { mediaImageUrl } from "#lib/image-cache.svelte";
+  import { appStore } from "#lib/state.svelte";
   import type { MediaDetail } from "#lib/types";
 
   let { detail }: { detail: MediaDetail } = $props();
+  const tvMode = $derived(appStore.tvMode);
+  const posterUrl = $derived(mediaImageUrl(detail.posterPath, "w342", "w185", tvMode, 150));
 </script>
 
 <section id="details" class="details-card">
-  {#if tmdbImage(detail.posterPath, "w342")}
+  {#if posterUrl}
     <img
       class="detail-poster"
-      src={tmdbImage(detail.posterPath, "w342")}
+      src={posterUrl}
       alt={detail.title}
       width="150"
       height="225"
+      loading="lazy"
+      decoding="async"
     />
   {/if}
   <div class="detail-copy">
@@ -48,8 +53,15 @@
       {#each detail.cast as person (person.id)}
         <div class="cast-card">
           <div class="avatar">
-            {#if tmdbImage(person.profilePath, "w342")}
-              <img src={tmdbImage(person.profilePath, "w342")} alt={person.name} width="112" height="112" loading="lazy" />
+            {#if mediaImageUrl(person.profilePath, "w342", "w185", tvMode, 112)}
+              <img
+                src={mediaImageUrl(person.profilePath, "w342", "w185", tvMode, 112)}
+                alt={person.name}
+                width="112"
+                height="112"
+                loading="lazy"
+                decoding="async"
+              />
             {:else}
               <span>{person.name.slice(0, 2).toUpperCase()}</span>
             {/if}

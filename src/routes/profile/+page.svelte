@@ -176,7 +176,11 @@
         <div class="setting-row">
           <div class="setting-copy">
             <strong>Default Quality</strong>
-            <p class="hint">Highest resolution streams start at. Change it per video from the player toolbar.</p>
+            <p class="hint">
+              {appStore.tvMode
+                ? "TV mode defaults to 720p for smoother playback when set to Auto."
+                : "Highest resolution streams start at. Change it per video from the player toolbar."}
+            </p>
           </div>
           <Menu
             label="Default Quality"
@@ -255,13 +259,15 @@
           {/if}
         </div>
 
-        <div class="setting-row">
-          <div class="setting-copy">
-            <strong>Autoplay Trailers</strong>
-            <p class="hint">Plays the YouTube trailer muted in the home page banner.</p>
+        {#if !appStore.tvMode}
+          <div class="setting-row">
+            <div class="setting-copy">
+              <strong>Autoplay Trailers</strong>
+              <p class="hint">Plays the YouTube trailer muted in the home page banner.</p>
+            </div>
+            <Toggle bare label="Autoplay Trailers" bind:checked={autoplayTrailers} onchange={savePreferences} />
           </div>
-          <Toggle bare label="Autoplay Trailers" bind:checked={autoplayTrailers} onchange={savePreferences} />
-        </div>
+        {/if}
       </div>
     </section>
 
@@ -313,7 +319,7 @@
       </div>
     </section>
 
-    {#if isTauriRuntime() && !isAndroidTv()}
+    {#if isTauriRuntime() && !appStore.tvMode}
       <section class="settings-section downloads-section" aria-labelledby="downloads-heading">
         <div class="section-head">
           <h2 id="downloads-heading" class="section-label">Downloads</h2>

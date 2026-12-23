@@ -9,6 +9,7 @@
   import VideoPlayer from "#lib/components/VideoPlayer.svelte";
   import { downloads, downloadSize, type DownloadEntry } from "#lib/downloads.svelte";
   import { isTauriRuntime } from "#lib/proxy";
+  import { appStore } from "#lib/state.svelte";
   import type { StreamSource } from "#lib/types";
 
   const native = isTauriRuntime();
@@ -20,7 +21,7 @@
   let actionError = $state("");
   let removing = $state<Record<string, boolean>>({});
 
-  onMount(() => { if (native) void downloads.load(); });
+  onMount(() => { if (native && !appStore.tvMode) void downloads.load(); });
 
   $effect(() => {
     const entry = selected?.status === "complete" ? selected : undefined;
@@ -88,7 +89,9 @@
 
 <div class="container downloads-page">
   <h1>Downloads</h1>
-  {#if !native}
+  {#if appStore.tvMode}
+    <p>Downloads are disabled in TV mode.</p>
+  {:else if !native}
     <p>Open Moviebai on your device to download movies and episodes.</p>
   {:else if downloads.loading}
     <p role="status">Loading downloads…</p>

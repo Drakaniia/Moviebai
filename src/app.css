@@ -391,6 +391,20 @@ body.is-video-fullscreen .tv-rail {
 html.tv-mode {
   --nav-height: 0px;
   --tv-rail-width: 76px;
+  scroll-behavior: auto;
+}
+
+/* Strip costly GPU effects and motion in TV mode for instant remote navigation */
+html.tv-mode *,
+html.tv-mode *::before,
+html.tv-mode *::after {
+  animation-duration: 0.01ms !important;
+  animation-delay: 0ms !important;
+  transition-duration: 0.01ms !important;
+  transition-delay: 0ms !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  scroll-behavior: auto !important;
 }
 
 html.tv-mode .app-shell {
