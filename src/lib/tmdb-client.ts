@@ -17,9 +17,88 @@ export interface TmdbRawItem {
   genre_ids?: number[];
 }
 
+export type TmdbImageSize = "w185" | "w342" | "w500" | "w780" | "w1280" | "original";
+
+const TMDB_CACHE_KEY = "moviebai.tmdb.cache.v1";
+const TMDB_CACHE_TTL_MS = 45 * 60 * 1000;
+const TMDB_CACHE_MAX_ENTRIES = 80;
+
+interface CacheEntry {
+  expiresAt: number;
+  data: unknown;
+}
+
+const memCache = new Map<string, CacheEntry>();
+const inflight = new Map<string, Promise<unknown>>();
+let diskLoaded = false;
+
+function hashKey(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16);
+}
+
+function getStorage(): Storage | null {
+  try {
+    return typeof globalThis !== "undefined" && "localStorage" in globalThis
+      ? globalThis.localStorage
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function loadDiskCache(): void {
+  if (diskLoaded) return;
+  diskLoaded = true;
+  const storage = getStorage();
+  if (!storage) return;
+  try {
+    const raw = storage.getItem(TMDB_CACHE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, CacheEntry>;
+    const now = Date.now();
+    for (const [k, v] of Object.entries(parsed)) {
+      if (v && typeof v.expiresAt === "number" && v.expiresAt > now) {
+        memCache.set(k, v);
+      }
+    }
+  } catch {
+    // Corrupt cache should never block API requests.
+  }
+}
+
+function persistDiskCache(): void {
+  const storage = getStorage();
+  if (!storage) return;
+  try {
+    const now = Date.now();
+    const out: Record<string, CacheEntry> = {};
+    for (const [k, v] of memCache) {
+      if (v.expiresAt > now) out[k] = v;
+    }
+    storage.setItem(TMDB_CACHE_KEY, JSON.stringify(out));
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
+
+export function clearTmdbCache(): void {
+  memCache.clear();
+  inflight.clear();
+  try {
+    getStorage()?.removeItem(TMDB_CACHE_KEY);
+  } catch {
+    // Ignore.
+  }
+}
+
 export function tmdbImage(
   path: string | null | undefined,
-  size: "w342" | "w500" | "w780" | "w1280" | "original" = "w500",
+  size: TmdbImageSize = "w500",
 ): string | null {
   if (!path) return null;
   if (path.startsWith("http://") || path.startsWith("https://")) return path;
@@ -42,8 +121,24 @@ export async function tmdbGet<T>(
   }
 
   const url = new URL(`${TMDB_BASE}${path}`);
-  for (const [k, v] of Object.entries(params)) {
-    if (v !== undefined && v !== "") url.searchParams.set(k, String(v));
+  const sortedEntries = Object.entries(params)
+    .filter((entry): entry is [string, string | number] => entry[1] !== undefined && entry[1] !== "")
+    .sort(([a], [b]) => a.localeCompare(b));
+  for (const [k, v] of sortedEntries) {
+    url.searchParams.set(k, String(v));
+  }
+
+  loadDiskCache();
+  const cacheKey = `${hashKey(trimmed)}:${path}?${url.searchParams.toString()}`;
+  const now = Date.now();
+  const cached = memCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) {
+    return cached.data as T;
+  }
+
+  const pending = inflight.get(cacheKey);
+  if (pending) {
+    return pending as Promise<T>;
   }
 
   const headers: Record<string, string> = { Accept: "application/json" };
@@ -53,11 +148,28 @@ export async function tmdbGet<T>(
     url.searchParams.set("api_key", trimmed);
   }
 
-  const res = await fetch(url.toString(), { headers });
-  if (!res.ok) {
-    throw new Error(`TMDB error ${res.status}: ${res.statusText}`);
-  }
-  return (await res.json()) as T;
+  const req = fetch(url.toString(), { headers })
+    .then(async (res) => {
+      if (!res.ok) {
+        throw new Error(`TMDB error ${res.status}: ${res.statusText}`);
+      }
+      const data = (await res.json()) as T;
+      memCache.delete(cacheKey);
+      memCache.set(cacheKey, { expiresAt: Date.now() + TMDB_CACHE_TTL_MS, data });
+      while (memCache.size > TMDB_CACHE_MAX_ENTRIES) {
+        const oldest = memCache.keys().next().value;
+        if (oldest === undefined) break;
+        memCache.delete(oldest);
+      }
+      persistDiskCache();
+      return data;
+    })
+    .finally(() => {
+      inflight.delete(cacheKey);
+    });
+
+  inflight.set(cacheKey, req);
+  return req;
 }
 
 export function mapTmdbItem(raw: TmdbRawItem, fallbackType?: MediaType): MediaItem | null {

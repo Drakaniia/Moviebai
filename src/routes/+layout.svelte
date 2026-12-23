@@ -6,6 +6,7 @@
   import TvRail from "#lib/components/TvRail.svelte";
   import Toaster from "#lib/components/ui/Toaster.svelte";
   import { checkForUpdate, type UpdateInfo } from "#lib/updater";
+  import { initImageCache } from "#lib/image-cache.svelte";
   import { isTauriRuntime } from "#lib/proxy";
   import { appStore } from "#lib/state.svelte";
   import { installSpatialNav } from "#lib/tv";
@@ -43,6 +44,7 @@
   $effect(() => {
     const tvMode = appStore.tvMode;
     document.documentElement.classList.toggle("tv-mode", tvMode);
+    if (tvMode) initImageCache();
     // Desktop HTPC: go fullscreen and scale up for couch distance. Android TV already scales by density.
     if (isTauriRuntime() && !/android|iphone|ipad|ipod/i.test(navigator.userAgent)) {
       getCurrentWindow().setFullscreen(tvMode).catch(() => {});

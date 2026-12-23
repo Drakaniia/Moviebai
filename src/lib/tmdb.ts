@@ -18,6 +18,7 @@ export {
   type ChannelItem,
 } from "./tmdb-data.ts";
 export {
+  clearTmdbCache,
   dedupeMedia,
   isBearerToken,
   mapTmdbItem,

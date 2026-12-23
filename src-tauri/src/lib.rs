@@ -7,6 +7,7 @@ use tauri::Manager;
 mod apk_installer;
 mod adblock;
 mod downloads;
+mod image_cache;
 mod probe;
 mod proxy;
 #[cfg(desktop)]
@@ -38,6 +39,9 @@ pub fn run() {
     builder
         .setup(move |app| {
             app.manage(downloads::Downloads::load(app.handle())?);
+            let cache_handle = app.handle().clone();
+            let img_cache = tauri::async_runtime::block_on(image_cache::start(cache_handle))?;
+            app.manage(img_cache);
             if let Some(win_cfg) = app.config().app.windows.first().cloned() {
                 let enabled_popup = Arc::clone(&adblock_enabled);
                 let count_popup = Arc::clone(&blocked_count);
@@ -89,6 +93,7 @@ pub fn run() {
             proxy::proxy_fetch_bytes,
             proxy::proxy_fetch_text,
             probe::probe_url,
+            image_cache::image_cache_base,
             adblock::set_adblock_enabled,
             adblock::get_adblock_stats,
             downloads::commands::list_downloads,

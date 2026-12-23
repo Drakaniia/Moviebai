@@ -4,6 +4,7 @@ import {
   EXPLORE_CHANNELS,
   HOME_COLLECTIONS,
   buildDiscoverParams,
+  clearTmdbCache,
   fetchExploreChannels,
   fetchHomeCollection,
   genreNames,
@@ -221,5 +222,34 @@ describe("monthDateRange & quality status", () => {
     assert.equal(tvQuality("2026-12-01", now), "hd");
     assert.equal(tvQuality("2026-12-20", now), null);
     assert.equal(tvQuality("", now), null);
+  });
+});
+
+describe("tmdb request cache", () => {
+  it("deduplicates concurrent requests and caches responses until cleared", async () => {
+    clearTmdbCache();
+    const realFetch = globalThis.fetch;
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls++;
+      return new Response(JSON.stringify({ results: [{ id: 99, title: "Cached" }] }));
+    }) as typeof fetch;
+    try {
+      const [a, b] = await Promise.all([
+        fetchHomeCollection("cache-key", "popular-movies"),
+        fetchHomeCollection("cache-key", "popular-movies"),
+      ]);
+      const c = await fetchHomeCollection("cache-key", "popular-movies");
+      assert.equal(calls, 1);
+      assert.equal(a[0].id, 99);
+      assert.equal(b[0].id, 99);
+      assert.equal(c[0].id, 99);
+      clearTmdbCache();
+      await fetchHomeCollection("cache-key", "popular-movies");
+      assert.equal(calls, 2);
+    } finally {
+      globalThis.fetch = realFetch;
+      clearTmdbCache();
+    }
   });
 });
