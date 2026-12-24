@@ -72,13 +72,16 @@ export function pickPreferredVariant<T extends { height: number; bandwidth: numb
 }
 
 /**
- * Probes stream candidates in order, preferring the first multi-variant master playlist
- * so child media playlists captured later do not hide available qualities.
+ * Probes stream candidates in order, preferring the first master playlist (or multi-variant stream)
+ * so child video-only media playlists captured later do not hide available qualities or audio tracks.
  */
-export async function resolveProbe<TStream extends { kind?: "hls" | "dash" | "file" }, TProbe extends { variants: unknown[] }>(
+export async function resolveProbe<
+  TStream extends { kind?: "hls" | "dash" | "file" },
+  TProbe extends { variants: readonly object[]; master?: boolean },
+>(
   candidates: TStream[],
   probe: (stream: TStream) => Promise<TProbe>,
-  limit = 6,
+  limit = 20,
 ): Promise<{ stream: TStream; probe: TProbe }> {
   let fallback: { stream: TStream; probe: TProbe } | undefined;
   let firstError: unknown;
@@ -86,7 +89,10 @@ export async function resolveProbe<TStream extends { kind?: "hls" | "dash" | "fi
     if (fallback && stream.kind === "file") break;
     try {
       const result = await probe(stream);
-      if (result.variants.length > 1) return { stream, probe: result };
+      const hasAudio = result.variants.some((v) => "audio" in v && Boolean((v as { audio?: unknown }).audio));
+      if (result.master || result.variants.length > 1 || hasAudio) {
+        return { stream, probe: result };
+      }
       fallback ??= { stream, probe: result };
     } catch (error) {
       firstError ??= error;

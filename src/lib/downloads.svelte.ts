@@ -51,6 +51,7 @@ export interface Variant {
 interface Probe {
   kind: "hls" | "dash" | "file";
   variants: Variant[];
+  master?: boolean;
 }
 
 interface FolderInfo {
@@ -183,11 +184,12 @@ class DownloadStore {
     }
     this.entries[entry.key] = entry;
     this.notifyAndroid();
-    // Android has no ffmpeg: the native side remuxes finished .ts files to .mp4.
+    // Android has no ffmpeg: the native side remuxes finished .ts files (or video + separate audio) to .mp4.
     const bridge = (window as DownloadWindow).MoviebaiAndroid;
-    if (entry.status === "converting" && entry.file?.endsWith(".ts") && bridge?.remuxToMp4 && !this.converting.has(entry.key)) {
+    const needsRemux = entry.file && (entry.file.endsWith(".ts") || (entry.file.endsWith(".mp4") && Boolean(entry.audio)));
+    if (entry.status === "converting" && needsRemux && bridge?.remuxToMp4 && !this.converting.has(entry.key)) {
       this.converting.add(entry.key);
-      bridge.remuxToMp4(entry.key, entry.file);
+      bridge.remuxToMp4(entry.key, entry.file!);
     }
   }
 

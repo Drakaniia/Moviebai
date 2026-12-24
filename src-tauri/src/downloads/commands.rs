@@ -45,10 +45,6 @@ pub fn start_download(app: AppHandle, downloads: State<'_, Downloads>, mut reque
     if is_ad_url(&request.url) {
         return Err("The source was blocked by the ad blocker.".into());
     }
-    #[cfg(target_os = "android")]
-    if request.audio.is_some() {
-        return Err("This quality has a separate audio track, which Android cannot merge yet. Pick another quality.".into());
-    }
     request.subtitles.retain(|url| validate_proxy_url(url).is_ok());
     request.subtitles.truncate(MAX_SUBTITLES);
     if downloads.active.lock().unwrap().contains_key(&request.key) {
@@ -183,13 +179,20 @@ pub async fn finish_conversion(
         .filter(|entry| entry.status == Status::Converting)
         .ok_or("This download is not being converted.")?;
     let ts = entry.file.ok_or("This download has no file.")?;
+    let ext = ts.extension().and_then(|e| e.to_str()).unwrap_or("ts");
+    let audio = ts.with_extension(format!("audio.{ext}"));
     let mp4 = ts.with_extension("mp4");
     let converted = error.is_none() && tokio::fs::metadata(&mp4).await.is_ok_and(|meta| meta.len() > 0);
     let file = if converted {
-        let _ = tokio::fs::remove_file(&ts).await;
+        if mp4 != ts {
+            let _ = tokio::fs::remove_file(&ts).await;
+        }
+        let _ = tokio::fs::remove_file(&audio).await;
         mp4
     } else {
-        let _ = tokio::fs::remove_file(&mp4).await;
+        if mp4 != ts {
+            let _ = tokio::fs::remove_file(&mp4).await;
+        }
         ts
     };
     let bytes = tokio::fs::metadata(&file).await.map_err(storage_error)?.len();

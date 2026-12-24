@@ -115,12 +115,15 @@ class MainActivity : TauriActivity() {
       if (count > 0) runOnUiThread { requestNotificationPermission() }
     }
 
-    /** Converts a finished HLS download (.ts) to .mp4 next to it, then reports back to the web app. */
+    /** Converts a finished HLS/DASH download (.ts or video + separate audio) to .mp4, then reports back. */
     @JavascriptInterface
     fun remuxToMp4(key: String, input: String) {
       Thread {
         val error = try {
-          remux(File(input), File(input.removeSuffix(".ts") + ".mp4"))
+          val src = File(input)
+          val output = File(src.parentFile, "${src.nameWithoutExtension}.mp4")
+          val audio = File(src.parentFile, "${src.nameWithoutExtension}.audio.${src.extension}")
+          remux(src, audio.takeIf { it.isFile }, output)
           null
         } catch (e: Exception) {
           e.message ?: e.javaClass.simpleName
@@ -144,21 +147,46 @@ class MainActivity : TauriActivity() {
     }
   }
 
-  private fun remux(input: File, output: File) {
+  private fun remux(input: File, audioInput: File?, output: File) {
+    val temp = if (input.canonicalPath == output.canonicalPath) {
+      File(output.parentFile, "${output.nameWithoutExtension}.mp4.part")
+    } else {
+      output
+    }
     val extractor = MediaExtractor()
+    val audioExtractor = audioInput?.let { MediaExtractor() }
     var muxer: MediaMuxer? = null
     try {
       extractor.setDataSource(input.absolutePath)
-      muxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+      muxer = MediaMuxer(temp.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
       val tracks = HashMap<Int, Int>()
+      var hasAudio = false
       for (i in 0 until extractor.trackCount) {
         val mime = extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME) ?: continue
-        if (mime.startsWith("video/") || mime.startsWith("audio/")) {
+        val keep = mime.startsWith("video/") || (audioExtractor == null && mime.startsWith("audio/"))
+        if (keep) {
+          if (mime.startsWith("audio/")) hasAudio = true
           extractor.selectTrack(i)
           tracks[i] = muxer.addTrack(extractor.getTrackFormat(i))
         }
       }
-      if (tracks.isEmpty()) throw IllegalStateException("No audio or video tracks found")
+      var audioTrackIdx = -1
+      var audioMuxTrack = -1
+      if (audioExtractor != null && audioInput != null) {
+        audioExtractor.setDataSource(audioInput.absolutePath)
+        for (i in 0 until audioExtractor.trackCount) {
+          val mime = audioExtractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME) ?: continue
+          if (mime.startsWith("audio/")) {
+            audioExtractor.selectTrack(i)
+            audioTrackIdx = i
+            audioMuxTrack = muxer.addTrack(audioExtractor.getTrackFormat(i))
+            hasAudio = true
+            break
+          }
+        }
+      }
+      if (tracks.isEmpty() && audioMuxTrack < 0) throw IllegalStateException("No audio or video tracks found")
+      if (!hasAudio) throw IllegalStateException("No audio track found in stream")
       muxer.start()
       val buffer = ByteBuffer.allocate(4 * 1024 * 1024)
       val info = MediaCodec.BufferInfo()
@@ -169,12 +197,28 @@ class MainActivity : TauriActivity() {
         muxer.writeSampleData(tracks.getValue(extractor.sampleTrackIndex), buffer, info)
         extractor.advance()
       }
+      if (audioExtractor != null && audioMuxTrack >= 0) {
+        while (true) {
+          val size = audioExtractor.readSampleData(buffer, 0)
+          if (size < 0) break
+          if (audioExtractor.sampleTrackIndex == audioTrackIdx) {
+            info.set(0, size, audioExtractor.sampleTime, audioExtractor.sampleFlags and MediaCodec.BUFFER_FLAG_KEY_FRAME)
+            muxer.writeSampleData(audioMuxTrack, buffer, info)
+          }
+          audioExtractor.advance()
+        }
+      }
       muxer.stop()
+      if (temp != output && !temp.renameTo(output)) {
+        temp.copyTo(output, overwrite = true)
+        temp.delete()
+      }
     } catch (e: Exception) {
-      output.delete()
+      temp.delete()
       throw e
     } finally {
       extractor.release()
+      audioExtractor?.release()
       runCatching { muxer?.release() }
     }
   }

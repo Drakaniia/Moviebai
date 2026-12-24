@@ -102,6 +102,19 @@ describe("download stats", () => {
     );
     assert.equal(single.stream.url, "https://cdn.example/only.m3u8");
     assert.deepEqual(singleProbed, ["https://cdn.example/only.m3u8"]);
+
+    // Prefers a single-variant master playlist with separate audio over a newer child media playlist.
+    const singleMaster = await resolveProbe(
+      [
+        { url: "https://cdn.example/video-only.m3u8", kind: "hls" as const },
+        { url: "https://cdn.example/master.m3u8", kind: "hls" as const },
+      ],
+      async (stream) =>
+        stream.url.includes("master")
+          ? { master: true, variants: [{ audio: "https://cdn.example/audio.m3u8" }] }
+          : { master: false, variants: [{ audio: null }] },
+    );
+    assert.equal(singleMaster.stream.url, "https://cdn.example/master.m3u8");
   });
 
   it("persists and validates defaultDownloadQuality in settings", () => {

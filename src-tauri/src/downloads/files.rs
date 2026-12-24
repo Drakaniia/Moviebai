@@ -50,9 +50,9 @@ pub(super) async fn remux(inputs: &[PathBuf], output: &Path) -> Result<(), Strin
     for input in inputs {
         command.arg("-i").arg(input);
     }
-    let audio = if inputs.len() > 1 { "1:a?" } else { "0:a?" };
+    let audio = if inputs.len() > 1 { "1:a:0" } else { "0:a:0" };
     command
-        .args(["-map", "0:v?", "-map", audio, "-c", "copy", "-movflags", "+faststart", "-f", "mp4"])
+        .args(["-map", "0:v:0", "-map", audio, "-c", "copy", "-movflags", "+faststart", "-f", "mp4"])
         .arg(&partial)
         .kill_on_drop(true);
     #[cfg(windows)]
@@ -61,6 +61,9 @@ pub(super) async fn remux(inputs: &[PathBuf], output: &Path) -> Result<(), Strin
     if !result.status.success() {
         let _ = fs::remove_file(&partial).await;
         let stderr = String::from_utf8_lossy(&result.stderr);
+        if stderr.contains("matches no streams") && stderr.contains(":a") {
+            return Err("The selected stream has no audio track. Try another quality or server.".into());
+        }
         return Err(format!("Could not convert the video to MP4: {}", stderr.lines().last().unwrap_or("ffmpeg failed")));
     }
     fs::rename(&partial, output).await.map_err(storage_error)
@@ -77,6 +80,12 @@ pub(super) async fn place_video(kind: StreamKind, inputs: &[PathBuf], ext: &str,
     let _ = kind;
     let target = unique_path(folder, base, ext);
     move_file(&inputs[0], &target).await?;
+    if inputs.len() > 1 {
+        let audio = target.with_extension(format!("audio.{ext}"));
+        move_file(&inputs[1], &audio).await?;
+        // Android has no ffmpeg; the WebView merges video + audio into .mp4 via MediaMuxer afterwards.
+        return Ok((target, false));
+    }
     // Android has no ffmpeg; the WebView converts .ts to .mp4 via MediaMuxer afterwards.
     Ok((target, ext != "ts"))
 }

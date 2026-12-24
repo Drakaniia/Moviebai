@@ -18,7 +18,6 @@
   type Probe = Awaited<ReturnType<typeof downloads.probe>>;
 
   const UNSUPPORTED = "This server's stream can't be downloaded. Try another server.";
-  const isAndroid = /android/i.test(navigator.userAgent);
   const entry = $derived(downloads.entries[item.key]);
   // Direct sources are downloadable as-is; embeds probe captured playlists (newest first, preferring masters).
   const candidates = $derived<MediaStream[]>(
@@ -64,8 +63,7 @@
     try {
       const { stream, probe } = await downloads.probeBest(candidates);
       const pref = appStore.settings.defaultDownloadQuality ?? "ask";
-      const usable = isAndroid ? probe.variants.filter((v) => !v.audio) : probe.variants;
-      const picked = pickPreferredVariant(usable.length ? usable : probe.variants, pref);
+      const picked = pickPreferredVariant(probe.variants, pref);
       const index = Math.max(0, probe.variants.indexOf(picked));
       const needsChoice = subtitles.length > 0 || (probe.variants.length > 1 && pref === "ask");
       if (needsChoice) {
@@ -111,8 +109,6 @@
           items={current.probe.variants.map((v, i) => ({
             label: formatVariantLabel(v, effectiveDuration),
             value: String(i),
-            disabled: isAndroid && Boolean(v.audio),
-            hint: isAndroid && v.audio ? "No audio merge" : undefined,
           }))}
           onselect={(value) => (selectedIndex = Number(value))}
         >{formatVariantLabel(activeVariant, effectiveDuration)}</Menu>

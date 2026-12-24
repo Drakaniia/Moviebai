@@ -23,9 +23,11 @@ const MAX_SEGMENT_BYTES: usize = 256 * 1024 * 1024;
 const MAX_SUBTITLE_BYTES: usize = 5 * 1024 * 1024;
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Probe {
     kind: StreamKind,
     variants: Vec<hls::Variant>,
+    master: bool,
 }
 
 struct Progress<'a> {
@@ -151,21 +153,22 @@ pub async fn probe(url: &str, headers: &HashMap<String, String>) -> Result<Probe
         let mut text = first.to_vec();
         text.extend(read_limited(response, MAX_PLAYLIST_BYTES).await?);
         let variants = dash::variants(&String::from_utf8_lossy(&text), &base)?;
-        return Ok(Probe { kind: StreamKind::Dash, variants });
+        return Ok(Probe { kind: StreamKind::Dash, variants, master: true });
     }
     if !hls::is_playlist(&first) {
         let variant = hls::Variant { url: url.into(), audio: None, label: "Original".into(), bandwidth: 0, height: 0 };
-        return Ok(Probe { kind: StreamKind::File, variants: vec![variant] });
+        return Ok(Probe { kind: StreamKind::File, variants: vec![variant], master: false });
     }
     let mut text = first.to_vec();
     text.extend(read_limited(response, MAX_PLAYLIST_BYTES).await?);
-    let variants = match hls::parse(&String::from_utf8_lossy(&text), &base)? {
-        hls::Playlist::Master(variants) => variants,
-        hls::Playlist::Media(_) => {
-            vec![hls::Variant { url: url.into(), audio: None, label: "Original".into(), bandwidth: 0, height: 0 }]
-        }
+    let (variants, master) = match hls::parse(&String::from_utf8_lossy(&text), &base)? {
+        hls::Playlist::Master(variants) => (variants, true),
+        hls::Playlist::Media(_) => (
+            vec![hls::Variant { url: url.into(), audio: None, label: "Original".into(), bandwidth: 0, height: 0 }],
+            false,
+        ),
     };
-    Ok(Probe { kind: StreamKind::Hls, variants })
+    Ok(Probe { kind: StreamKind::Hls, variants, master })
 }
 
 async fn media_playlist(kind: StreamKind, url: &str, headers: &HeaderMap) -> Result<hls::MediaPlaylist, String> {

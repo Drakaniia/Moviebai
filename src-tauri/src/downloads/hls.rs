@@ -95,6 +95,7 @@ pub fn parse(text: &str, base: &Url) -> Result<Playlist, String> {
             .map_err(|_| format!("The playlist has an invalid URL: {uri}"))
     };
     let mut audio_groups: HashMap<String, String> = HashMap::new();
+    let mut default_audio: Option<String> = None;
     let mut variants = Vec::new();
     let mut pending_variant: Option<(u64, u32, Option<String>)> = None;
     let mut media = MediaPlaylist { init: None, segments: Vec::new() };
@@ -118,7 +119,11 @@ pub fn parse(text: &str, base: &Url) -> Result<Playlist, String> {
                 (attrs.get("TYPE"), attrs.get("GROUP-ID"), attrs.get("URI"))
                 && (attrs.get("DEFAULT") == Some(&"YES") || !audio_groups.contains_key(*group))
             {
-                audio_groups.insert(group.to_string(), resolve(uri)?);
+                let url = resolve(uri)?;
+                if attrs.get("DEFAULT") == Some(&"YES") {
+                    default_audio = Some(url.clone());
+                }
+                audio_groups.insert(group.to_string(), url);
             }
         } else if let Some(value) = line.strip_prefix("#EXT-X-MEDIA-SEQUENCE:") {
             first_sequence = value.trim().parse().unwrap_or(0);
@@ -155,8 +160,15 @@ pub fn parse(text: &str, base: &Url) -> Result<Playlist, String> {
     }
 
     if !variants.is_empty() {
+        let fallback_audio = default_audio.or_else(|| {
+            (audio_groups.len() == 1).then(|| audio_groups.values().next().cloned()).flatten()
+        });
         for variant in &mut variants {
-            variant.audio = variant.audio.take().and_then(|group| audio_groups.get(&group).cloned());
+            variant.audio = variant
+                .audio
+                .take()
+                .and_then(|group| audio_groups.get(&group).cloned())
+                .or_else(|| fallback_audio.clone());
         }
         variants.sort_by(|a, b| b.height.cmp(&a.height).then(b.bandwidth.cmp(&a.bandwidth)));
         return Ok(Playlist::Master(variants));
@@ -213,6 +225,7 @@ mod tests {
             #EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080\n/hd/index.m3u8\n";
         let Playlist::Master(variants) = parse(text, &base()).unwrap() else { panic!("expected master") };
         assert_eq!(variants[0].url, "https://cdn.example/hd/index.m3u8");
+        assert_eq!(variants[0].audio.as_deref(), Some("https://cdn.example/path/audio/en.m3u8"));
         assert_eq!(variants[0].label, "1080p · 5.0 Mbps");
         assert_eq!(variants[1].audio.as_deref(), Some("https://cdn.example/path/audio/en.m3u8"));
     }
