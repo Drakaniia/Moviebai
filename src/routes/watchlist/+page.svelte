@@ -2,6 +2,7 @@
   import MediaCard from "#lib/components/MediaCard.svelte";
   import { appStore } from "#lib/state.svelte";
   import { formatProgressSubtitle } from "#lib/storage";
+  import { countdownLabel } from "#lib/upcoming";
 </script>
 
 <div class="list-page">
@@ -27,6 +28,42 @@
       </div>
     {/if}
   </section>
+
+  {#if appStore.reminders.length > 0}
+    <section class="block">
+      <div class="head">
+        <h2>UPCOMING REMINDERS</h2>
+        <span class="count">{appStore.reminders.length} SET</span>
+      </div>
+      <div class="grid">
+        {#each appStore.reminders as reminder (`${reminder.mediaType}-${reminder.id}`)}
+          <div class="card-wrap">
+            <MediaCard
+              item={{
+                id: reminder.id,
+                mediaType: reminder.mediaType,
+                title: reminder.title,
+                overview: "",
+                posterPath: reminder.posterPath,
+                backdropPath: reminder.backdropPath,
+                releaseDate: reminder.releaseDate,
+                voteAverage: 0,
+                genreIds: [],
+              }}
+              subtitle={countdownLabel(reminder)}
+            />
+            <button
+              type="button"
+              class="remove-pill"
+              onclick={() => appStore.removeReminder(reminder.id, reminder.mediaType)}
+            >
+              Remove reminder
+            </button>
+          </div>
+        {/each}
+      </div>
+    </section>
+  {/if}
 
   {#if appStore.progress.length > 0}
     <section class="block">

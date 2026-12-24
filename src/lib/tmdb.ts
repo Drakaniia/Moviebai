@@ -1,5 +1,7 @@
 import { mapList, tmdbGet, type TmdbRawItem } from "./tmdb-client.ts";
 import { DEMO_DETAILS, EXPLORE_CHANNELS, type ChannelItem } from "./tmdb-data.ts";
+import { fetchHomeComingSoon } from "./tmdb-upcoming.ts";
+import type { UpcomingItem } from "./upcoming.ts";
 import type {
   CastMember,
   Episode,
@@ -40,22 +42,30 @@ export {
   type SearchFilterOptions,
   type SortKey,
 } from "./tmdb-search.ts";
+export {
+  fetchHomeComingSoon,
+  fetchUpcomingCatalog,
+  pickRegionRelease,
+} from "./tmdb-upcoming.ts";
 
 export interface HomeCatalog {
   isDemo: boolean;
   hero: MediaItem[];
   heroMovies: MediaItem[];
   heroTv: MediaItem[];
+  upcoming: UpcomingItem[];
   rows: Array<{ title: string; items: MediaItem[]; ranked?: boolean }>;
 }
 
-export async function fetchHomeCatalog(apiKey: string): Promise<HomeCatalog> {
+export async function fetchHomeCatalog(apiKey: string, region?: string): Promise<HomeCatalog> {
   if (!apiKey.trim()) {
+    const upcoming = await fetchHomeComingSoon("", region);
     return {
       isDemo: true,
       hero: DEMO_DETAILS,
       heroMovies: DEMO_DETAILS,
       heroTv: [],
+      upcoming,
       rows: [
         { title: "Featured Movies", items: DEMO_DETAILS },
         { title: "Trending Sci-Fi & Fantasy", items: [DEMO_DETAILS[0], DEMO_DETAILS[2], DEMO_DETAILS[3]] },
@@ -64,12 +74,13 @@ export async function fetchHomeCatalog(apiKey: string): Promise<HomeCatalog> {
     };
   }
 
-  const [trendingMovies, trendingTv, popularMovies, topTv, topMovies] = await Promise.all([
+  const [trendingMovies, trendingTv, popularMovies, topTv, topMovies, upcoming] = await Promise.all([
     tmdbGet<{ results: TmdbRawItem[] }>(apiKey, "/trending/movie/week"),
     tmdbGet<{ results: TmdbRawItem[] }>(apiKey, "/trending/tv/week"),
     tmdbGet<{ results: TmdbRawItem[] }>(apiKey, "/movie/popular"),
     tmdbGet<{ results: TmdbRawItem[] }>(apiKey, "/tv/top_rated"),
     tmdbGet<{ results: TmdbRawItem[] }>(apiKey, "/movie/top_rated"),
+    fetchHomeComingSoon(apiKey, region),
   ]);
 
   const moviesTrending = mapList(trendingMovies.results, "movie");
@@ -86,6 +97,7 @@ export async function fetchHomeCatalog(apiKey: string): Promise<HomeCatalog> {
     hero: heroMovies.length > 0 ? heroMovies : heroTv,
     heroMovies,
     heroTv,
+    upcoming,
     rows: [
       { title: "Featured Movies", items: moviesPopular },
       { title: "Featured TV Shows", items: tvTrending },

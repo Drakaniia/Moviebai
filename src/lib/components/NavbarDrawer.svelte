@@ -61,6 +61,11 @@
       <span>TV SHOWS</span>
       <span class="drawer-chev">›</span>
     </button>
+    <button type="button" class="drawer-link" class:is-active={isActive("/upcoming")} onclick={() => onNavigate("/upcoming")}>
+      <span class="drawer-dot"></span>
+      <span>UPCOMING</span>
+      <span class="drawer-chev">›</span>
+    </button>
     <button type="button" class="drawer-link" class:is-active={isActive("/search")} onclick={() => onNavigate("/search")}>
       <span class="drawer-dot"></span>
       <span>EXPLORE &amp; GENRES</span>

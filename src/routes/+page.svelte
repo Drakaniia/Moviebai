@@ -5,6 +5,7 @@
   import HeroBanner from "#lib/components/HeroBanner.svelte";
   import MediaCard from "#lib/components/MediaCard.svelte";
   import MediaRow from "#lib/components/MediaRow.svelte";
+  import UpcomingRow from "#lib/components/UpcomingRow.svelte";
   import { appStore } from "#lib/state.svelte";
   import { formatProgressSubtitle } from "#lib/storage";
   import {
@@ -22,13 +23,14 @@
 
   $effect(() => {
     const key = appStore.apiKey;
+    const region = appStore.region;
     const tvMode = appStore.tvMode;
     let cancelled = false;
     loading = true;
     error = "";
 
     const channelTask = tvMode ? Promise.resolve(EXPLORE_CHANNELS) : fetchExploreChannels(key);
-    Promise.all([fetchHomeCatalog(key), channelTask])
+    Promise.all([fetchHomeCatalog(key, region), channelTask])
       .then(([data, channelList]) => {
         if (cancelled) return;
         catalog = data;
@@ -122,6 +124,8 @@
 
     <ChannelRow {channels} />
     <StudioRow home />
+
+    <UpcomingRow title="Coming Soon" items={catalog.upcoming} />
 
     <CollectionRow apiKey={appStore.apiKey} />
 

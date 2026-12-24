@@ -26,6 +26,7 @@ export interface MediaItem {
   voteAverage: number;
   genreIds: number[];
   quality?: QualityStatus;
+  trailerKey?: string | null;
   isDemo?: boolean;
 }
 
@@ -119,6 +120,21 @@ export type DownloadQualityPref = "ask" | "best" | "1080" | "720" | "480";
 /** Highest resolution adaptive streams start at; "auto" lets the player pick freely. */
 export type PlaybackQualityPref = "auto" | "1080" | "720" | "480";
 
+export type UpcomingReleaseKind = "cinema" | "digital" | "tv";
+
+export interface UpcomingReminder {
+  id: number;
+  mediaType: MediaType;
+  title: string;
+  posterPath: string | null;
+  backdropPath: string | null;
+  releaseDate: string;
+  releaseKind: UpcomingReleaseKind;
+  airingAt?: number;
+  nextEpisode?: number;
+  addedAt: number;
+}
+
 export interface AppSettings {
   tmdbApiKey: string;
   useRustProxy: boolean;
@@ -135,6 +151,8 @@ export interface AppSettings {
   tvMode?: boolean;
   /** Auto-play the muted YouTube trailer in the home hero. Defaults to on. */
   autoplayTrailers?: boolean;
+  /** ISO 3166-1 alpha-2 region code for cinema release dates. Defaults to "PH". */
+  region?: string;
   providers: SourceProvider[];
 }
 

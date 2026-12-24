@@ -16,6 +16,7 @@
     { href: "/", label: "Home", icon: "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" },
     { href: "/search?type=movie", label: "Movies", icon: "M4 5h16v14H4zM8 5v14M16 5v14M4 9h4M4 15h4M16 9h4M16 15h4" },
     { href: "/search?type=tv", label: "TV Shows", icon: "M3 6h18v12H3zM8 21h8M12 18v3" },
+    { href: "/upcoming", label: "Upcoming", icon: "M3 4h18v18H3zM16 2v4M8 2v4M3 10h18" },
     { href: "/watchlist", label: "My List", icon: "M6 3h12v18l-6-4-6 4z" },
     { href: "/profile", label: "Profile", icon: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0" },
   ];

@@ -5,7 +5,9 @@
   import Navbar from "#lib/components/Navbar.svelte";
   import TvRail from "#lib/components/TvRail.svelte";
   import Toaster from "#lib/components/ui/Toaster.svelte";
+  import { toasts } from "#lib/components/ui/toast.svelte";
   import { checkForUpdate, type UpdateInfo } from "#lib/updater";
+  import { dueReminders } from "#lib/upcoming";
   import { initImageCache } from "#lib/image-cache.svelte";
   import { isTauriRuntime } from "#lib/proxy";
   import { appStore } from "#lib/state.svelte";
@@ -22,6 +24,9 @@
   const isHome = $derived(page.url.pathname === "/");
 
   onMount(() => {
+    const due = dueReminders(appStore.reminders);
+    if (due.length === 1) toasts.show(`Releases soon: ${due[0].title}`, "info", 5000);
+    else if (due.length > 1) toasts.show(`${due.length} reminded titles release soon`, "info", 5000);
     checkForUpdate()
       .then((info) => {
         updateInfo = info;
