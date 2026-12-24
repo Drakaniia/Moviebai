@@ -63,6 +63,8 @@ export interface SubtitleTrack {
   url: string;
   /** Fetched by Moviebai from OpenSubtitles rather than supplied by the stream server. */
   online?: boolean;
+  /** Marks the default track for offline downloads and initial playback. */
+  default?: boolean;
 }
 
 export interface StreamSource {

@@ -7,9 +7,20 @@ type Aes128CbcDec = cbc::Decryptor<aes::Aes128>;
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct Subtitle {
+    pub url: String,
+    pub lang: Option<String>,
+    pub label: Option<String>,
+    pub default: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Variant {
     pub url: String,
     pub audio: Option<String>,
+    #[serde(default)]
+    pub subtitles: Vec<Subtitle>,
     pub label: String,
     pub bandwidth: u64,
     pub height: u32,
@@ -95,9 +106,10 @@ pub fn parse(text: &str, base: &Url) -> Result<Playlist, String> {
             .map_err(|_| format!("The playlist has an invalid URL: {uri}"))
     };
     let mut audio_groups: HashMap<String, String> = HashMap::new();
+    let mut subtitle_groups: HashMap<String, Vec<Subtitle>> = HashMap::new();
     let mut default_audio: Option<String> = None;
     let mut variants = Vec::new();
-    let mut pending_variant: Option<(u64, u32, Option<String>)> = None;
+    let mut pending_variant: Option<(u64, u32, Option<String>, Option<String>)> = None;
     let mut media = MediaPlaylist { init: None, segments: Vec::new() };
     let mut key: Option<Key> = None;
     let mut first_sequence = 0u64;
@@ -112,18 +124,37 @@ pub fn parse(text: &str, base: &Url) -> Result<Playlist, String> {
                 .and_then(|r| r.split(['x', 'X']).nth(1))
                 .and_then(|h| h.parse().ok())
                 .unwrap_or(0);
-            pending_variant = Some((bandwidth, height, attrs.get("AUDIO").map(|g| g.to_string())));
+            pending_variant = Some((
+                bandwidth,
+                height,
+                attrs.get("AUDIO").map(|g| g.to_string()),
+                attrs.get("SUBTITLES").map(|g| g.to_string()),
+            ));
         } else if let Some(list) = line.strip_prefix("#EXT-X-MEDIA:") {
             let attrs = attributes(list);
-            if let (Some(&"AUDIO"), Some(group), Some(uri)) =
-                (attrs.get("TYPE"), attrs.get("GROUP-ID"), attrs.get("URI"))
-                && (attrs.get("DEFAULT") == Some(&"YES") || !audio_groups.contains_key(*group))
-            {
-                let url = resolve(uri)?;
-                if attrs.get("DEFAULT") == Some(&"YES") {
-                    default_audio = Some(url.clone());
+            match (attrs.get("TYPE"), attrs.get("GROUP-ID"), attrs.get("URI")) {
+                (Some(&"AUDIO"), Some(group), Some(uri))
+                    if attrs.get("DEFAULT") == Some(&"YES") || !audio_groups.contains_key(*group) =>
+                {
+                    let url = resolve(uri)?;
+                    if attrs.get("DEFAULT") == Some(&"YES") {
+                        default_audio = Some(url.clone());
+                    }
+                    audio_groups.insert(group.to_string(), url);
                 }
-                audio_groups.insert(group.to_string(), url);
+                (Some(&"SUBTITLES"), Some(group), Some(uri)) => {
+                    let url = resolve(uri)?;
+                    let list = subtitle_groups.entry(group.to_string()).or_default();
+                    if !list.iter().any(|s| s.url == url) {
+                        list.push(Subtitle {
+                            url,
+                            lang: attrs.get("LANGUAGE").map(|s| s.to_string()),
+                            label: attrs.get("NAME").map(|s| s.to_string()),
+                            default: attrs.get("DEFAULT") == Some(&"YES"),
+                        });
+                    }
+                }
+                _ => {}
             }
         } else if let Some(value) = line.strip_prefix("#EXT-X-MEDIA-SEQUENCE:") {
             first_sequence = value.trim().parse().unwrap_or(0);
@@ -150,8 +181,11 @@ pub fn parse(text: &str, base: &Url) -> Result<Playlist, String> {
         } else if line.starts_with("#EXTINF") {
             pending_segment = true;
         } else if !line.starts_with('#') {
-            if let Some((bandwidth, height, audio)) = pending_variant.take() {
-                variants.push(Variant { url: resolve(line)?, audio, label: label(height, bandwidth), bandwidth, height });
+            if let Some((bandwidth, height, audio, sub_group)) = pending_variant.take() {
+                let subtitles = sub_group
+                    .and_then(|group| subtitle_groups.get(&group).cloned())
+                    .unwrap_or_default();
+                variants.push(Variant { url: resolve(line)?, audio, subtitles, label: label(height, bandwidth), bandwidth, height });
             } else if std::mem::take(&mut pending_segment) {
                 let sequence = first_sequence + media.segments.len() as u64;
                 media.segments.push(Segment { url: resolve(line)?, key: key.clone(), sequence });
@@ -163,12 +197,19 @@ pub fn parse(text: &str, base: &Url) -> Result<Playlist, String> {
         let fallback_audio = default_audio.or_else(|| {
             (audio_groups.len() == 1).then(|| audio_groups.values().next().cloned()).flatten()
         });
+        let fallback_subs = (subtitle_groups.len() == 1)
+            .then(|| subtitle_groups.values().next().cloned())
+            .flatten()
+            .unwrap_or_default();
         for variant in &mut variants {
             variant.audio = variant
                 .audio
                 .take()
                 .and_then(|group| audio_groups.get(&group).cloned())
                 .or_else(|| fallback_audio.clone());
+            if variant.subtitles.is_empty() && !fallback_subs.is_empty() {
+                variant.subtitles = fallback_subs.clone();
+            }
         }
         variants.sort_by(|a, b| b.height.cmp(&a.height).then(b.bandwidth.cmp(&a.bandwidth)));
         return Ok(Playlist::Master(variants));
@@ -221,13 +262,22 @@ mod tests {
     fn parses_master_with_audio_groups() {
         let text = "#EXTM3U\n\
             #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"en\",DEFAULT=YES,URI=\"audio/en.m3u8\"\n\
-            #EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360,AUDIO=\"a\"\nlow.m3u8\n\
+            #EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"s\",LANGUAGE=\"eng\",NAME=\"English\",DEFAULT=YES,URI=\"subs/en.m3u8\"\n\
+            #EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"s\",LANGUAGE=\"spa\",NAME=\"Spanish\",URI=\"subs/es.m3u8\"\n\
+            #EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360,AUDIO=\"a\",SUBTITLES=\"s\"\nlow.m3u8\n\
             #EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080\n/hd/index.m3u8\n";
         let Playlist::Master(variants) = parse(text, &base()).unwrap() else { panic!("expected master") };
         assert_eq!(variants[0].url, "https://cdn.example/hd/index.m3u8");
         assert_eq!(variants[0].audio.as_deref(), Some("https://cdn.example/path/audio/en.m3u8"));
+        assert_eq!(variants[0].subtitles.len(), 2);
+        assert_eq!(variants[0].subtitles[0].url, "https://cdn.example/path/subs/en.m3u8");
+        assert_eq!(variants[0].subtitles[0].lang.as_deref(), Some("eng"));
+        assert_eq!(variants[0].subtitles[0].label.as_deref(), Some("English"));
+        assert!(variants[0].subtitles[0].default);
+        assert!(!variants[0].subtitles[1].default);
         assert_eq!(variants[0].label, "1080p · 5.0 Mbps");
         assert_eq!(variants[1].audio.as_deref(), Some("https://cdn.example/path/audio/en.m3u8"));
+        assert_eq!(variants[1].subtitles.len(), 2);
     }
 
     #[test]

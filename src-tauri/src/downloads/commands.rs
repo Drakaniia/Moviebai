@@ -1,6 +1,7 @@
 use super::{
-    job, now, server, storage_error, validate_key, DownloadRequest, Downloads, Entry, FolderInfo,
-    OfflineMedia, Status, MAX_SUBTITLES,
+    files::store_subtitles, job, mp4_subs, now, server, storage_error, validate_key,
+    DownloadRequest, Downloads, Entry, FolderInfo, OfflineMedia, OfflineSubtitle, Status,
+    MAX_SUBTITLES,
 };
 use crate::adblock::is_ad_url;
 use crate::proxy::validate_proxy_url;
@@ -45,7 +46,7 @@ pub fn start_download(app: AppHandle, downloads: State<'_, Downloads>, mut reque
     if is_ad_url(&request.url) {
         return Err("The source was blocked by the ad blocker.".into());
     }
-    request.subtitles.retain(|url| validate_proxy_url(url).is_ok());
+    request.subtitles.retain(|sub| validate_proxy_url(&sub.url).is_ok());
     request.subtitles.truncate(MAX_SUBTITLES);
     if downloads.active.lock().unwrap().contains_key(&request.key) {
         return Err("This title is already downloading.".into());
@@ -74,6 +75,8 @@ pub fn start_download(app: AppHandle, downloads: State<'_, Downloads>, mut reque
                     bytes: 0,
                     file: None,
                     subtitle_files: Vec::new(),
+                    saved_subtitles: Vec::new(),
+                    embedded_subtitles: false,
                     error: None,
                     added: now(),
                 };
@@ -146,6 +149,7 @@ pub async fn remove_download(
             .or_else(|error| if error.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(error) })
             .map_err(storage_error)?;
         }
+        let _ = tokio::fs::remove_dir_all(downloads.app_subtitle_dir(&key)).await;
     }
     Ok(())
 }
@@ -160,10 +164,24 @@ pub async fn offline_media(app: AppHandle, downloads: State<'_, Downloads>, key:
         return Err("The downloaded file was moved or deleted.".into());
     }
     let base = downloads.server.get_or_try_init(|| server::start(app.clone())).await?;
-    Ok(OfflineMedia {
-        video: format!("{base}/{key}/0"),
-        subtitles: (1..=entry.subtitle_files.len()).map(|n| format!("{base}/{key}/{n}")).collect(),
-    })
+    let subtitles: Vec<String> = (1..=entry.subtitle_files.len()).map(|n| format!("{base}/{key}/{n}")).collect();
+    let subtitle_tracks = subtitles
+        .iter()
+        .enumerate()
+        .map(|(idx, url)| {
+            let meta = entry.saved_subtitles.get(idx);
+            OfflineSubtitle {
+                url: url.clone(),
+                lang: meta.map(|m| m.lang.clone()).unwrap_or_default(),
+                label: meta
+                    .map(|m| m.label.clone())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| format!("Subtitle {}", idx + 1)),
+                default: meta.map_or(idx == 0, |m| m.default),
+            }
+        })
+        .collect();
+    Ok(OfflineMedia { video: format!("{base}/{key}/0"), subtitles, subtitle_tracks })
 }
 
 /// Android finishes HLS downloads by remuxing the .ts file to .mp4 in Kotlin, then reports back here.
@@ -195,11 +213,32 @@ pub async fn finish_conversion(
         }
         ts
     };
+    let staged_subs: Vec<mp4_subs::SubtitleTrackInput> = entry
+        .saved_subtitles
+        .iter()
+        .filter(|s| s.path.is_file())
+        .map(|s| mp4_subs::SubtitleTrackInput {
+            path: s.path.clone(),
+            lang: s.lang.clone(),
+            label: s.label.clone(),
+            default: s.default,
+        })
+        .collect();
+    let embedded = if converted && !staged_subs.is_empty() {
+        mp4_subs::inject_subtitles(&file, &staged_subs).await.is_ok_and(|n| n > 0)
+    } else {
+        false
+    };
+    let (subtitle_files, saved_subtitles) =
+        store_subtitles(&downloads.app_subtitle_dir(&key), &file, &staged_subs, embedded).await;
     let bytes = tokio::fs::metadata(&file).await.map_err(storage_error)?.len();
     downloads.update(&app, &key, |entry| {
         entry.status = Status::Complete;
         entry.file = Some(file);
         entry.bytes = bytes;
+        entry.subtitle_files = subtitle_files;
+        entry.saved_subtitles = saved_subtitles;
+        entry.embedded_subtitles = embedded;
         entry.error = error.map(|error| format!("Saved as .ts because MP4 conversion failed: {error}"));
     })?;
     let _ = tokio::fs::remove_dir_all(downloads.staging(&key)).await;

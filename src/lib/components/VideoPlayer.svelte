@@ -89,6 +89,24 @@
     if (picked?.online) return picked.url;
     return onlineSubtitles.find((t) => t.lang === appStore.settings.subtitleLanguage)?.url ?? null;
   });
+  const activeSubtitleUrl = $derived.by(() => {
+    const picked = allSubtitles[activeSubIndex];
+    return picked && /^https?:/i.test(picked.url) ? picked.url : onlineSubtitle;
+  });
+  const downloadSubtitleTracks = $derived(allSubtitles.filter((t) => /^https?:/i.test(t.url)));
+  let offlineSubSourceUrl = "";
+
+  $effect(() => {
+    const url = activeSource?.url ?? "";
+    if (!offline || !url) return;
+    if (offlineSubSourceUrl === url) return;
+    offlineSubSourceUrl = url;
+    const tracks = activeSource?.subtitles ?? [];
+    if (tracks.length > 0 && activeSubIndex < 0) {
+      const defIdx = tracks.findIndex((t) => t.default);
+      activeSubIndex = defIdx >= 0 ? defIdx : 0;
+    }
+  });
   const hasOtherServer = $derived(allSources.length > 1);
   const showServerPicker = $derived(appStore.settings.showServerPicker && hasOtherServer);
   const hasToolbarControls = $derived(
@@ -467,8 +485,9 @@
     <div class="notice warn">{subError}</div>
   {/if}
 
-  {#if !offline && hasToolbarControls}
+  {#if (!offline && hasToolbarControls) || (offline && allSubtitles.length > 0)}
     <PlayerToolbar
+      {offline}
       {allSources}
       {activeSource}
       {showServerPicker}
@@ -476,7 +495,7 @@
       {currentLevel}
       {allSubtitles}
       {activeSubIndex}
-      showSubtitles={appStore.settings.showSubtitleControls !== false}
+      showSubtitles={offline ? true : appStore.settings.showSubtitleControls !== false}
       {hasNextEpisode}
       onSelectSource={(id) => { failedIds.delete(id); selectedId = id; errorMessage = ""; }}
       onSelectQuality={setQuality}
@@ -487,7 +506,14 @@
   {/if}
 
   {#if downloadItem && isTauriRuntime() && !appStore.tvMode && !isAndroidTv()}
-    <DownloadButton item={downloadItem} source={activeSource} duration={videoDuration} {onlineSubtitle} />
+    <DownloadButton
+      item={downloadItem}
+      source={activeSource}
+      duration={videoDuration}
+      {onlineSubtitle}
+      subtitleTracks={downloadSubtitleTracks}
+      {activeSubtitleUrl}
+    />
   {/if}
 </div>
 

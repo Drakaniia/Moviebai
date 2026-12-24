@@ -7,6 +7,7 @@
   import type { StreamSource, SubtitleTrack } from "#lib/types";
 
   let {
+    offline = false,
     allSources,
     activeSource,
     showServerPicker,
@@ -22,6 +23,7 @@
     onSubtitleFile,
     onNextEpisode,
   }: {
+    offline?: boolean;
     allSources: StreamSource[];
     activeSource: StreamSource | null;
     showServerPicker: boolean;
@@ -75,7 +77,7 @@
 
 <div class="toolbar">
   <div class="controls-right">
-    {#if showServerPicker}
+    {#if !offline && showServerPicker}
       <Menu
         label="Server"
         size="sm"
@@ -85,13 +87,13 @@
       >{activeSource?.label ?? "Server"}</Menu>
     {/if}
 
-    {#if allSources.length > 1}
+    {#if !offline && allSources.length > 1}
       <button type="button" class="btn btn-secondary next-btn" onclick={nextServer}>
         Next server ›
       </button>
     {/if}
 
-    {#if hlsLevels.length > 1}
+    {#if !offline && hlsLevels.length > 1}
       <Menu
         label="Quality"
         size="sm"
@@ -118,7 +120,7 @@
       {/if}
     {/if}
 
-    {#if !tvMode && activeSource && !watchParty.role}
+    {#if !offline && !tvMode && activeSource && !watchParty.role}
       <form class="party" onsubmit={(e) => { e.preventDefault(); joinParty(); }}>
         <button type="button" class="btn btn-secondary" onclick={hostParty}>Watch party</button>
         <input bind:value={joinCode} maxlength="6" placeholder="Code" aria-label="Watch party code" />
@@ -126,11 +128,11 @@
       </form>
     {/if}
 
-    {#if watchParty.role && activeSource?.kind === "embed"}
+    {#if !offline && watchParty.role && activeSource?.kind === "embed"}
       <p class="party-note">Sync limited: this server can't share play/pause. Pick another server for full sync.</p>
     {/if}
 
-    {#if hasNextEpisode && onNextEpisode}
+    {#if !offline && hasNextEpisode && onNextEpisode}
       <button type="button" class="btn btn-secondary next-btn" onclick={onNextEpisode}>
         Next Ep ›
       </button>

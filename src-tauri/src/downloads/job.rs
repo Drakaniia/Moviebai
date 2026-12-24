@@ -1,5 +1,6 @@
-use super::files::{move_file, place_video, sanitize_file_name, write_atomic};
-use super::{DownloadRequest, Downloads, Status, StreamKind, dash, hls, storage_error};
+use super::files::{place_video, sanitize_file_name, store_subtitles, write_atomic};
+use super::mp4_subs::{self, SubtitleTrackInput};
+use super::{DownloadRequest, Downloads, SavedSubtitle, Status, StreamKind, SubtitleInput, dash, hls, storage_error};
 use crate::proxy::{build_header_map, validate_proxy_url};
 use futures_util::{TryStreamExt, stream};
 use reqwest::{Client, Response, StatusCode, header, header::HeaderMap, redirect::Policy};
@@ -156,7 +157,7 @@ pub async fn probe(url: &str, headers: &HashMap<String, String>) -> Result<Probe
         return Ok(Probe { kind: StreamKind::Dash, variants, master: true });
     }
     if !hls::is_playlist(&first) {
-        let variant = hls::Variant { url: url.into(), audio: None, label: "Original".into(), bandwidth: 0, height: 0 };
+        let variant = hls::Variant { url: url.into(), audio: None, subtitles: Vec::new(), label: "Original".into(), bandwidth: 0, height: 0 };
         return Ok(Probe { kind: StreamKind::File, variants: vec![variant], master: false });
     }
     let mut text = first.to_vec();
@@ -164,7 +165,7 @@ pub async fn probe(url: &str, headers: &HashMap<String, String>) -> Result<Probe
     let (variants, master) = match hls::parse(&String::from_utf8_lossy(&text), &base)? {
         hls::Playlist::Master(variants) => (variants, true),
         hls::Playlist::Media(_) => (
-            vec![hls::Variant { url: url.into(), audio: None, label: "Original".into(), bandwidth: 0, height: 0 }],
+            vec![hls::Variant { url: url.into(), audio: None, subtitles: Vec::new(), label: "Original".into(), bandwidth: 0, height: 0 }],
             false,
         ),
     };
@@ -332,16 +333,84 @@ fn subtitle_ext(data: &[u8]) -> &'static str {
     if body.trim_ascii_start().starts_with(b"WEBVTT") { "vtt" } else { "srt" }
 }
 
-async fn fetch_subtitles(urls: &[String], headers: &HeaderMap, staging: &Path) -> Vec<(PathBuf, &'static str)> {
+fn default_sub_label(lang: &str, index: usize) -> String {
+    match lang {
+        "eng" => "English",
+        "spa" => "Spanish",
+        "fre" => "French",
+        "ger" => "German",
+        "ita" => "Italian",
+        "por" => "Portuguese",
+        "dut" => "Dutch",
+        "pol" => "Polish",
+        "rus" => "Russian",
+        "ukr" => "Ukrainian",
+        "tur" => "Turkish",
+        "gre" => "Greek",
+        "rum" => "Romanian",
+        "hun" => "Hungarian",
+        "cze" => "Czech",
+        "swe" => "Swedish",
+        "dan" => "Danish",
+        "fin" => "Finnish",
+        "nor" => "Norwegian",
+        "ara" => "Arabic",
+        "heb" => "Hebrew",
+        "per" => "Persian",
+        "hin" => "Hindi",
+        "ind" => "Indonesian",
+        "may" => "Malay",
+        "tgl" => "Tagalog",
+        "vie" => "Vietnamese",
+        "tha" => "Thai",
+        "chi" => "Chinese",
+        "jpn" => "Japanese",
+        "kor" => "Korean",
+        _ => return format!("Subtitle {}", index + 1),
+    }
+    .to_string()
+}
+
+async fn fetch_subtitles(inputs: &[SubtitleInput], headers: &HeaderMap, staging: &Path) -> Vec<SubtitleTrackInput> {
     let mut saved = Vec::new();
-    for (index, url) in urls.iter().enumerate() {
+    for (index, sub) in inputs.iter().enumerate() {
         // Subtitles are optional extras; a failed one must not fail the video.
-        let Ok(data) = get_bytes(url, headers, MAX_SUBTITLE_BYTES).await else { continue };
+        let Ok(mut data) = get_bytes(&sub.url, headers, MAX_SUBTITLE_BYTES).await else { continue };
+        if hls::is_playlist(&data) {
+            let Ok(base) = Url::parse(&sub.url) else { continue };
+            let Ok(hls::Playlist::Media(playlist)) = hls::parse(&String::from_utf8_lossy(&data), &base) else { continue };
+            let mut segments = Vec::new();
+            for segment in &playlist.segments {
+                if let Ok(seg_bytes) = get_bytes(&segment.url, headers, MAX_SUBTITLE_BYTES).await {
+                    segments.push(seg_bytes);
+                }
+            }
+            if segments.is_empty() {
+                continue;
+            }
+            data = mp4_subs::merge_vtt_segments(&segments);
+        }
         let ext = subtitle_ext(&data);
         let path = staging.join(format!("sub{index}.{ext}"));
         if fs::write(&path, data).await.is_ok() {
-            saved.push((path, ext));
+            let lang = mp4_subs::normalize_lang(sub.lang.as_deref());
+            let label = sub
+                .label
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+                .unwrap_or_else(|| default_sub_label(&lang, index));
+            saved.push(SubtitleTrackInput { path, lang, label, default: sub.default });
         }
+    }
+    // Ensure exactly one track is default when subtitles exist.
+    if let Some(first_default) = saved.iter().position(|s| s.default) {
+        for (i, s) in saved.iter_mut().enumerate() {
+            s.default = i == first_default;
+        }
+    } else if let Some(first) = saved.first_mut() {
+        first.default = true;
     }
     saved
 }
@@ -365,21 +434,30 @@ pub async fn run(app: &AppHandle, key: &str) -> Result<(), String> {
 
     let folder = downloads.folder();
     fs::create_dir_all(&folder).await.map_err(storage_error)?;
-    let (file, done) = place_video(request.kind, &inputs, ext, &folder, &sanitize_file_name(&request.file_name)).await?;
-    let stem = file.with_extension("");
-    let mut subtitle_files = Vec::new();
-    for (index, (path, ext)) in subtitles.iter().enumerate() {
-        let suffix = if subtitles.len() == 1 { String::new() } else { format!(".{}", index + 1) };
-        let target = PathBuf::from(format!("{}{suffix}.{ext}", stem.display()));
-        if move_file(path, &target).await.is_ok() {
-            subtitle_files.push(target);
-        }
-    }
+    let (file, done, embedded) =
+        place_video(request.kind, &inputs, ext, &subtitles, &folder, &sanitize_file_name(&request.file_name)).await?;
+    let (subtitle_files, saved_subtitles) = if done {
+        store_subtitles(&downloads.app_subtitle_dir(key), &file, &subtitles, embedded).await
+    } else {
+        // Keep staged subtitle paths + metadata until Android finish_conversion completes.
+        let staged = subtitles
+            .iter()
+            .map(|sub| SavedSubtitle {
+                path: sub.path.clone(),
+                lang: sub.lang.clone(),
+                label: sub.label.clone(),
+                default: sub.default,
+            })
+            .collect();
+        (Vec::new(), staged)
+    };
     let bytes = fs::metadata(&file).await.map_err(storage_error)?.len();
     downloads.update(app, key, |entry| {
         entry.file = Some(file);
         entry.bytes = bytes;
         entry.subtitle_files = subtitle_files;
+        entry.saved_subtitles = saved_subtitles;
+        entry.embedded_subtitles = embedded;
         if done {
             entry.status = Status::Complete;
         }

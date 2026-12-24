@@ -140,6 +140,7 @@ pub fn variants(text: &str, base: &Url) -> Result<Vec<Variant>, String> {
             Some(Variant {
                 url: with_fragment(base, rep.attribute("id")?),
                 audio: audio.clone(),
+                subtitles: Vec::new(),
                 label: hls::label(height, bandwidth),
                 bandwidth,
                 height,

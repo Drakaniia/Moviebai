@@ -4,16 +4,32 @@
   import Menu from "#lib/components/ui/Menu.svelte";
   import Toggle from "#lib/components/ui/Toggle.svelte";
   import { formatVariantLabel, pickPreferredVariant } from "#lib/download-stats";
-  import { downloads, downloadSize, type DownloadItem, type MediaStream, type Variant } from "#lib/downloads.svelte";
+  import {
+    downloads,
+    downloadSize,
+    type DownloadItem,
+    type DownloadSubtitle,
+    type MediaStream,
+    type Variant,
+  } from "#lib/downloads.svelte";
   import { appStore } from "#lib/state.svelte";
-  import type { StreamSource } from "#lib/types";
+  import type { StreamSource, SubtitleTrack } from "#lib/types";
 
   let {
     item,
     source,
     duration,
     onlineSubtitle = null,
-  }: { item: DownloadItem; source: StreamSource | null; duration?: number; onlineSubtitle?: string | null } = $props();
+    subtitleTracks = [],
+    activeSubtitleUrl = null,
+  }: {
+    item: DownloadItem;
+    source: StreamSource | null;
+    duration?: number;
+    onlineSubtitle?: string | null;
+    subtitleTracks?: SubtitleTrack[];
+    activeSubtitleUrl?: string | null;
+  } = $props();
 
   type Probe = Awaited<ReturnType<typeof downloads.probe>>;
 
@@ -26,13 +42,47 @@
       : downloads.capturedStreams,
   );
   const effectiveDuration = $derived(duration && duration > 0 ? duration : item.durationSeconds);
-  const subtitles = $derived([
-    ...new Set([
-      ...(source?.subtitles ?? []).map((track) => track.url).filter((url) => /^https?:/i.test(url)),
-      ...downloads.capturedSubtitles,
-      ...(onlineSubtitle ? [onlineSubtitle] : []),
-    ]),
-  ]);
+
+  function collectSubtitles(variant?: Variant): DownloadSubtitle[] {
+    const byUrl = new Map<string, DownloadSubtitle>();
+    const push = (sub: DownloadSubtitle) => {
+      if (!/^https?:/i.test(sub.url)) return;
+      const existing = byUrl.get(sub.url);
+      if (existing) {
+        if (!existing.lang && sub.lang) existing.lang = sub.lang;
+        if (!existing.label && sub.label) existing.label = sub.label;
+        if (sub.default) existing.default = true;
+        return;
+      }
+      byUrl.set(sub.url, { ...sub });
+    };
+    for (const track of source?.subtitles ?? []) {
+      push({ url: track.url, lang: track.lang || undefined, label: track.label || undefined, default: track.default });
+    }
+    for (const track of subtitleTracks) {
+      push({ url: track.url, lang: track.lang || undefined, label: track.label || undefined, default: track.default });
+    }
+    for (const sub of variant?.subtitles ?? []) {
+      push(sub);
+    }
+    for (const url of downloads.capturedSubtitles) {
+      push({ url });
+    }
+    if (onlineSubtitle) push({ url: onlineSubtitle });
+
+    const list = [...byUrl.values()];
+    if (!list.length) return list;
+    const preferredLang = (appStore.settings.subtitleLanguage ?? "").toLowerCase();
+    const defaultUrl =
+      (activeSubtitleUrl && byUrl.has(activeSubtitleUrl) ? activeSubtitleUrl : null) ??
+      (onlineSubtitle && byUrl.has(onlineSubtitle) ? onlineSubtitle : null) ??
+      (preferredLang ? list.find((s) => s.lang?.toLowerCase() === preferredLang)?.url : null) ??
+      list.find((s) => s.default)?.url ??
+      list[0].url;
+    return list.map((s) => ({ ...s, default: s.url === defaultUrl }));
+  }
+
+  const subtitles = $derived(collectSubtitles());
 
   let checking = $state(false);
   let message = $state("");
@@ -65,7 +115,8 @@
       const pref = appStore.settings.defaultDownloadQuality ?? "ask";
       const picked = pickPreferredVariant(probe.variants, pref);
       const index = Math.max(0, probe.variants.indexOf(picked));
-      const needsChoice = subtitles.length > 0 || (probe.variants.length > 1 && pref === "ask");
+      const variantSubs = collectSubtitles(probe.variants[index]);
+      const needsChoice = variantSubs.length > 0 || (probe.variants.length > 1 && pref === "ask");
       if (needsChoice) {
         selectedIndex = index;
         choice = { stream, probe };
@@ -83,7 +134,8 @@
   async function save(stream: MediaStream, probe: Probe, variant: Variant) {
     choice = null;
     try {
-      await downloads.start(item, stream, probe, variant, withSubtitles ? subtitles : []);
+      const subs = withSubtitles ? collectSubtitles(variant) : [];
+      await downloads.start(item, stream, probe, variant, subs);
     } catch (error) {
       message = String(error);
     }
@@ -101,6 +153,7 @@
   {:else if choice}
     {@const current = choice}
     {@const activeVariant = current.probe.variants[selectedIndex] ?? current.probe.variants[0]}
+    {@const activeSubs = collectSubtitles(activeVariant)}
     <div class="choice" role="group" aria-label="Download options">
       {#if current.probe.variants.length > 1}
         <Menu
@@ -113,8 +166,8 @@
           onselect={(value) => (selectedIndex = Number(value))}
         >{formatVariantLabel(activeVariant, effectiveDuration)}</Menu>
       {/if}
-      {#if subtitles.length}
-        <Toggle bind:checked={withSubtitles} label="Save {subtitles.length} subtitle {subtitles.length === 1 ? 'file' : 'files'}" />
+      {#if activeSubs.length}
+        <Toggle bind:checked={withSubtitles} label="Embed {activeSubs.length} subtitle {activeSubs.length === 1 ? 'track' : 'tracks'}" />
       {/if}
       <button type="button" class="btn btn-primary" onclick={() => save(current.stream, current.probe, activeVariant)}>Download</button>
       <button type="button" class="btn btn-ghost" onclick={() => (choice = null)}>Cancel</button>

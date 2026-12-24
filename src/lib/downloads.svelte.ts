@@ -17,19 +17,34 @@ export interface DownloadItem {
   durationSeconds?: number;
 }
 
+export interface DownloadSubtitle {
+  url: string;
+  lang?: string;
+  label?: string;
+  default?: boolean;
+}
+
+export interface OfflineSubtitle {
+  url: string;
+  lang: string;
+  label: string;
+  default: boolean;
+}
+
 export interface DownloadEntry extends DownloadItem {
   kind: "hls" | "dash" | "file";
   url: string;
   audio: string | null;
   quality: string | null;
   headers: Record<string, string>;
-  subtitles: string[];
+  subtitles: Array<string | DownloadSubtitle>;
   status: DownloadState;
   done: number;
   total: number;
   bytes: number;
   file: string | null;
   subtitleFiles: string[];
+  embeddedSubtitles?: boolean;
   error: string | null;
   added: number;
 }
@@ -43,6 +58,7 @@ export interface MediaStream {
 export interface Variant {
   url: string;
   audio: string | null;
+  subtitles?: DownloadSubtitle[];
   label: string;
   bandwidth: number;
   height: number;
@@ -218,9 +234,18 @@ class DownloadStore {
     return resolveProbe(candidates, (stream) => this.probe(stream));
   }
 
-  async start(item: DownloadItem, stream: MediaStream, probe: Probe, variant: Variant, subtitles: string[]) {
+  async start(
+    item: DownloadItem,
+    stream: MediaStream,
+    probe: Probe,
+    variant: Variant,
+    subtitles: Array<string | DownloadSubtitle>,
+  ) {
     await this.load();
     const { durationSeconds: _, ...requestItem } = item;
+    const normalizedSubs: DownloadSubtitle[] = subtitles.map((sub) =>
+      typeof sub === "string" ? { url: sub } : sub,
+    );
     const entry = await invoke<DownloadEntry>("start_download", {
       request: {
         ...requestItem,
@@ -229,7 +254,7 @@ class DownloadStore {
         audio: variant.audio,
         quality: variant.label,
         headers: stream.headers,
-        subtitles,
+        subtitles: normalizedSubs,
       },
     });
     this.apply(entry);
@@ -249,7 +274,7 @@ class DownloadStore {
   }
 
   playback(key: string) {
-    return invoke<{ video: string; subtitles: string[] }>("offline_media", { key });
+    return invoke<{ video: string; subtitles: string[]; subtitleTracks?: OfflineSubtitle[] }>("offline_media", { key });
   }
 
   async chooseFolder() {

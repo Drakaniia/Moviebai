@@ -30,15 +30,18 @@
     if (!entry) return;
 
     let current = true;
-    downloads.playback(entry.key).then(({ video, subtitles }) => {
+    downloads.playback(entry.key).then(({ video, subtitles, subtitleTracks }) => {
       if (!current) return;
+      const tracks = subtitleTracks?.length
+        ? subtitleTracks.map((t) => ({ label: t.label, lang: t.lang, url: t.url, default: t.default }))
+        : subtitles.map((url, index) => ({ label: `Subtitle ${index + 1}`, lang: "", url, default: index === 0 }));
       sources = [{
         id: entry.key,
         label: entry.title,
         provider: "Downloads",
         kind: "mp4",
         url: video,
-        subtitles: subtitles.map((url, index) => ({ label: `Subtitle ${index + 1}`, lang: "", url })),
+        subtitles: tracks,
       }];
     }).catch((error) => {
       if (current) playbackError = String(error);
@@ -132,7 +135,7 @@
               <strong>{entry.title}</strong>
               {#if entry.status === "complete"}
                 <small>
-                  {downloadSize(entry.bytes)}{entry.quality ? ` · ${entry.quality}` : ""}{entry.subtitleFiles.length ? ` · ${entry.subtitleFiles.length} subtitle${entry.subtitleFiles.length > 1 ? "s" : ""}` : ""}
+                  {downloadSize(entry.bytes)}{entry.quality ? ` · ${entry.quality}` : ""}{entry.subtitleFiles.length ? ` · ${entry.subtitleFiles.length} subtitle${entry.subtitleFiles.length > 1 ? "s" : ""}${entry.embeddedSubtitles ? " (embedded)" : ""}` : ""}
                 </small>
                 {#if entry.error}<small role="status">{entry.error}</small>{/if}
               {:else}

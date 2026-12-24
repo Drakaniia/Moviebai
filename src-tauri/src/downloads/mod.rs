@@ -4,6 +4,7 @@ mod dash;
 mod files;
 mod hls;
 mod job;
+mod mp4_subs;
 mod server;
 
 pub use capture::{capture_kind, capture_kind_from_type, is_playback_traffic};
@@ -42,6 +43,48 @@ pub enum Status {
     Complete,
 }
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubtitleInput {
+    pub url: String,
+    #[serde(default)]
+    pub lang: Option<String>,
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub default: bool,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedSubtitle {
+    pub path: PathBuf,
+    #[serde(default)]
+    pub lang: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub default: bool,
+}
+
+/// Accepts legacy `["url"]` entries alongside `{ url, lang, label, default }` objects.
+fn de_subtitles<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<SubtitleInput>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Item {
+        Url(String),
+        Full(SubtitleInput),
+    }
+    let items = Vec::<Item>::deserialize(deserializer)?;
+    Ok(items
+        .into_iter()
+        .map(|item| match item {
+            Item::Url(url) => SubtitleInput { url, ..Default::default() },
+            Item::Full(full) => full,
+        })
+        .collect())
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadRequest {
@@ -58,8 +101,8 @@ pub struct DownloadRequest {
     quality: Option<String>,
     #[serde(default)]
     headers: HashMap<String, String>,
-    #[serde(default)]
-    subtitles: Vec<String>,
+    #[serde(default, deserialize_with = "de_subtitles")]
+    subtitles: Vec<SubtitleInput>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -74,6 +117,10 @@ pub struct Entry {
     file: Option<PathBuf>,
     #[serde(default)]
     subtitle_files: Vec<PathBuf>,
+    #[serde(default)]
+    saved_subtitles: Vec<SavedSubtitle>,
+    #[serde(default)]
+    embedded_subtitles: bool,
     error: Option<String>,
     added: u64,
 }
@@ -101,9 +148,20 @@ pub struct FolderInfo {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfflineSubtitle {
+    pub url: String,
+    pub lang: String,
+    pub label: String,
+    pub default: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct OfflineMedia {
     video: String,
     subtitles: Vec<String>,
+    subtitle_tracks: Vec<OfflineSubtitle>,
 }
 
 pub struct Downloads {
@@ -186,6 +244,8 @@ fn import_legacy(root: &std::path::Path, index: &mut Index) {
             bytes: movie.bytes,
             file: Some(dir.join(format!("movie.{}", movie.format))),
             subtitle_files: Vec::new(),
+            saved_subtitles: Vec::new(),
+            embedded_subtitles: false,
             error: None,
             added: 0,
         });
@@ -303,6 +363,10 @@ impl Downloads {
         self.data_dir.join("partial").join(key)
     }
 
+    fn app_subtitle_dir(&self, key: &str) -> PathBuf {
+        self.data_dir.join("subtitles").join(key)
+    }
+
     fn spawn(&self, app: &AppHandle, key: String) -> Result<(), String> {
         let cancel = CancellationToken::new();
         match self.active.lock().unwrap().entry(key.clone()) {
@@ -368,6 +432,8 @@ mod tests {
             bytes: 0,
             file: None,
             subtitle_files: Vec::new(),
+            saved_subtitles: Vec::new(),
+            embedded_subtitles: false,
             error: None,
             added: 0,
         };
