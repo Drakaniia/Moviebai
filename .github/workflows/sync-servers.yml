@@ -23,7 +23,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
 
       - name: Run bot unit tests
         run: node --test scripts/sync-servers.test.mjs
