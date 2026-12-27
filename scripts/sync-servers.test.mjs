@@ -5,6 +5,7 @@ import {
   checkServerHealth,
   dedupeAgainstOpenPrs,
   extractCandidates,
+  extractTemplatesFromText,
   parseExistingProviders,
 } from "./sync-servers.mjs";
 
@@ -43,6 +44,28 @@ describe("sync-servers", () => {
     assert.equal(invalid.length, 0);
   });
 
+  it("extracts and pairs movie/tv templates from community docs", () => {
+    const md = [
+      "Movie: https://alphaembed.xyz/embed/movie/${tmdb_id}",
+      "TV: https://alphaembed.xyz/embed/tv/${tmdb_id}/${s}/${e}",
+      "Ignore: https://github.com/org/repo/movie/{tmdbId}",
+    ].join("\n");
+    const found = extractTemplatesFromText(md, "moviebai");
+    assert.equal(found.length, 1);
+    assert.equal(found[0].id, "builtin-alphaembed");
+    assert.equal(found[0].url, "https://alphaembed.xyz/embed/movie/{tmdbId}");
+    assert.equal(found[0].tvUrl, "https://alphaembed.xyz/embed/tv/{tmdbId}/{season}/{episode}");
+  });
+
+  it("extracts anime templates from community docs", () => {
+    const md = "Sub: https://anihost.example/stream/ani/${anilist_id}/${ep}/sub";
+    const found = extractTemplatesFromText(md, "animebai");
+    assert.equal(found.length, 1);
+    assert.equal(found[0].url, "https://anihost.example/stream/ani/{anilistId}/1/sub");
+    assert.equal(found[0].tvUrl, "https://anihost.example/stream/ani/{anilistId}/{episode}/sub");
+    assert.equal(found[0].label, "Anihost (Sub)");
+  });
+
   it("dedupes candidates already mentioned in open PRs", () => {
     const candidates = [
       { id: "builtin-alpha", label: "Alpha", url: "https://alpha.example/m/{tmdbId}" },
@@ -54,15 +77,18 @@ describe("sync-servers", () => {
     assert.deepEqual(filtered.map((c) => c.id), ["builtin-beta"]);
   });
 
-  it("checks server health and rejects parked or error responses", async () => {
+  it("enforces strict HTTP 200 + player marker health check", async () => {
     const cand = { id: "builtin-x", label: "X", url: "https://x.example/movie/{tmdbId}" };
     const ok = await checkServerHealth(cand, { tmdbId: 550 }, async () => new Response("<html><video/></html>", { status: 200 }));
     assert.equal(ok.ok, true);
 
-    const bad = await checkServerHealth(cand, { tmdbId: 550 }, async () => new Response("Not Found", { status: 404 }));
-    assert.equal(bad.ok, false);
+    const noPlayer = await checkServerHealth(cand, { tmdbId: 550 }, async () => new Response("<html><body>Hello</body></html>", { status: 200 }));
+    assert.equal(noPlayer.ok, false);
 
-    const parked = await checkServerHealth(cand, { tmdbId: 550 }, async () => new Response("This domain for sale", { status: 200 }));
+    const redirect = await checkServerHealth(cand, { tmdbId: 550 }, async () => new Response("<html><video/></html>", { status: 302 }));
+    assert.equal(redirect.ok, false);
+
+    const parked = await checkServerHealth(cand, { tmdbId: 550 }, async () => new Response("This domain for sale <video/>", { status: 200 }));
     assert.equal(parked.ok, false);
   });
 

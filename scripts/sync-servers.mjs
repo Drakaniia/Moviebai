@@ -2,7 +2,61 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-const PARKED_RE = /domain for sale|buy this domain|sedoparking|godaddy\.com\/park|dan\.com/i;
+const PARKED_RE =
+  /domain for sale|buy this domain|sedoparking|godaddy\.com\/park|dan\.com|just a moment\.\.\.|cf-browser-verification|access denied|attention required!\s*\|\s*cloudflare/i;
+const PLAYER_RE =
+  /<video\b|<iframe\b|\.m3u8\b|jwplayer|plyr|vidstack|videojs|clappr|hls\.js|embed|player/i;
+
+const IGNORED_HOSTS = new Set([
+  "example.com",
+  "localhost",
+  "127.0.0.1",
+  "github.com",
+  "raw.githubusercontent.com",
+  "gist.github.com",
+  "api.github.com",
+  "themoviedb.org",
+  "api.themoviedb.org",
+  "image.tmdb.org",
+  "anilist.co",
+  "graphql.anilist.co",
+  "myanimelist.net",
+  "imdb.com",
+  "youtube.com",
+  "youtu.be",
+  "reddit.com",
+  "discord.gg",
+  "twitter.com",
+  "x.com",
+]);
+
+const DEFAULT_SOURCES = {
+  moviebai: {
+    rawUrls: [
+      "https://raw.githubusercontent.com/KitsuneKode/kunai/main/.docs/provider-dossiers/tmdb-embed-aggregator-research.md",
+      "https://raw.githubusercontent.com/mGhassen/Forja/main/docs/features/sources/stream-providers.md",
+      "https://raw.githubusercontent.com/Ivorisnoob/OpenStream/main/docs/VIDKING_API.md",
+      "https://raw.githubusercontent.com/stupside/castor/main/README.md",
+    ],
+    searchQueries: [
+      '"embed/movie/" "{tmdb" in:file',
+      '"embed/movie/" "${tmdb" in:file',
+      '"/movie/{tmdbId}" in:file',
+    ],
+  },
+  animebai: {
+    rawUrls: [
+      "https://raw.githubusercontent.com/realmichaelstetson/AniFlow-API/main/README.md",
+      "https://raw.githubusercontent.com/vega-org/vega-app/main/README.md",
+      "https://raw.githubusercontent.com/truelockmc/streambert/main/README.md",
+    ],
+    searchQueries: [
+      '"/sub" "anilistId" "https://" in:file',
+      '"stream/ani/" "sub" in:file',
+      '"embed/ani" "sub" in:file',
+    ],
+  },
+};
 
 export function slugify(value) {
   return String(value)
@@ -16,7 +70,100 @@ export function normalizeUrlKey(url) {
     .trim()
     .toLowerCase()
     .replace(/^https?:\/\/(www\.)?/, "")
+    .replace(/[?#].*$/, "")
     .replace(/\/+$/, "");
+}
+
+export function hostOf(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "").toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+export function normalizePlaceholders(rawUrl) {
+  return String(rawUrl)
+    .trim()
+    .replace(/[),.;'"`>\]]+$/, "")
+    .replace(/\$\{([^}]+)\}/g, "{$1}")
+    .replace(/<([a-zA-Z_]+)>/g, "{$1}")
+    .replace(/\{(tmdb_?id|tmdbid|tmdb)\}/gi, "{tmdbId}")
+    .replace(/\{(imdb_?id|imdbid|imdb)\}/gi, "{imdbId}")
+    .replace(/\{(anilist_?id|anilistid|anilist|ani_?id)\}/gi, "{anilistId}")
+    .replace(/\{(mal_?id|malid|mal)\}/gi, "{malId}")
+    .replace(/\{(season|season_?num|s)\}/gi, "{season}")
+    .replace(/\{(episode|episode_?num|ep|e)\}/gi, "{episode}");
+}
+
+function labelFromUrl(url, targetName) {
+  const host = hostOf(url);
+  const parts = host.split(".");
+  const base = parts.length >= 2 ? parts[parts.length - 2] : host;
+  const titled = base.charAt(0).toUpperCase() + base.slice(1);
+  if (targetName === "animebai") {
+    if (/\/dub(\b|[/?#])/i.test(url)) return `${titled} (Dub)`;
+    if (/\/sub(\b|[/?#])/i.test(url)) return `${titled} (Sub)`;
+  }
+  return titled;
+}
+
+export function extractTemplatesFromText(text, targetName) {
+  const rawMatches = String(text).match(/https?:\/\/[^\s"'`<>()[\]]+/g) || [];
+  const movieUrls = new Map();
+  const tvUrls = new Map();
+  const animeCandidates = [];
+
+  for (const raw of rawMatches) {
+    const url = normalizePlaceholders(raw);
+    if (!/^https?:\/\//i.test(url)) continue;
+    const host = hostOf(url);
+    if (!host || IGNORED_HOSTS.has(host) || host.endsWith(".github.io")) continue;
+    if (/[{}\s]/.test(host)) continue;
+
+    if (targetName === "moviebai") {
+      const normalized = url.replace(/\{id\}/gi, "{tmdbId}");
+      if (/\/movie\//i.test(normalized) && /\{(tmdbId|imdbId)\}/.test(normalized)) {
+        if (!movieUrls.has(host)) movieUrls.set(host, normalized);
+      } else if (
+        /\/(tv|series|show)\//i.test(normalized) &&
+        /\{(tmdbId|imdbId)\}/.test(normalized) &&
+        /\{season\}/.test(normalized) &&
+        /\{episode\}/.test(normalized)
+      ) {
+        if (!tvUrls.has(host)) tvUrls.set(host, normalized);
+      }
+    } else {
+      const normalized = url.replace(/\{id\}/gi, "{anilistId}");
+      const isAnimePath = /\/(ani|anime|animepahe|mal|stream\/ani|stream\/mal)\b/i.test(normalized);
+      const hasAnimeId = /\{(anilistId|malId)\}/.test(normalized);
+      if (isAnimePath && hasAnimeId) {
+        const movieUrl = normalized.replace(/\{episode\}/g, "1");
+        const tvUrl = /\{episode\}/.test(normalized) ? normalized : undefined;
+        const label = labelFromUrl(movieUrl, "animebai");
+        const suffix = /\/dub\b/i.test(movieUrl) ? "-dub" : /\/mal\b/i.test(movieUrl) ? "-mal" : "";
+        const id = `builtin-${slugify(host.split(".")[0] || label)}${suffix}`;
+        animeCandidates.push({ id, label, url: movieUrl, tvUrl });
+      }
+    }
+  }
+
+  if (targetName === "moviebai") {
+    const out = [];
+    for (const [host, url] of movieUrls.entries()) {
+      const label = labelFromUrl(url, "moviebai");
+      const baseSlug = slugify(host.split(".").slice(0, -1).join("-") || label);
+      out.push({
+        id: `builtin-${baseSlug}`,
+        label,
+        url,
+        tvUrl: tvUrls.get(host),
+      });
+    }
+    return out;
+  }
+
+  return animeCandidates;
 }
 
 export function parseExistingProviders(source) {
@@ -38,13 +185,13 @@ export function parseExistingProviders(source) {
 
 export function normalizeCandidate(raw) {
   if (!raw || typeof raw !== "object") return null;
-  const url = String(raw.url || raw.movieUrl || "").trim();
-  const tvUrl = String(raw.tvUrl || raw.episodeUrl || "").trim();
+  const url = normalizePlaceholders(raw.url || raw.movieUrl || "");
+  const tvUrl = raw.tvUrl || raw.episodeUrl ? normalizePlaceholders(raw.tvUrl || raw.episodeUrl) : "";
   const rawName = String(raw.name || raw.label || "").trim();
   if (!url || !/^https?:\/\//i.test(url)) return null;
   if (tvUrl && !/^https?:\/\//i.test(tvUrl)) return null;
 
-  const hostLabel = new URL(url).hostname.replace(/^www\./, "");
+  const hostLabel = hostOf(url);
   const label = rawName.replace(/^Server\s+\d+\s*[·\-:]\s*/i, "").trim() || hostLabel;
   const rawId = raw.id ? slugify(raw.id) : slugify(label);
   const id = rawId.startsWith("builtin-") ? rawId : `builtin-${rawId}`;
@@ -82,14 +229,21 @@ export async function checkServerHealth(candidate, sampleIds, fetchImpl = fetch,
       method: "GET",
       redirect: "follow",
       signal: ctrl.signal,
-      headers: { "user-agent": "player-server-bot/1.0" },
+      headers: {
+        "user-agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      },
     });
-    if (res.status < 200 || res.status >= 400) {
+    if (res.status !== 200) {
       return { ok: false, reason: `HTTP ${res.status}` };
     }
-    const text = (await res.text()).slice(0, 8192);
+    const text = (await res.text()).slice(0, 32768);
     if (PARKED_RE.test(text)) {
-      return { ok: false, reason: "looks like a parked domain" };
+      return { ok: false, reason: "parked, spam, or challenged page" };
+    }
+    if (!PLAYER_RE.test(text)) {
+      return { ok: false, reason: "missing player/embed HTML markers" };
     }
     return { ok: true, status: res.status };
   } catch (err) {
@@ -146,6 +300,59 @@ async function fetchOpenPrs(repo, token) {
   return res.json();
 }
 
+async function discoverFromGitHub(targetName, token) {
+  const spec = DEFAULT_SOURCES[targetName];
+  if (!spec) return [];
+
+  const texts = [];
+  for (const rawUrl of spec.rawUrls) {
+    try {
+      const res = await fetch(rawUrl, { headers: { "user-agent": "player-server-bot/1.0" } });
+      if (res.ok) texts.push(await res.text());
+    } catch (err) {
+      console.warn(`Warning: failed to fetch ${rawUrl}: ${err?.message || err}`);
+    }
+  }
+
+  if (token) {
+    for (const q of spec.searchQueries) {
+      try {
+        const res = await fetch(
+          `https://api.github.com/search/code?q=${encodeURIComponent(q)}&per_page=5`,
+          {
+            headers: {
+              accept: "application/vnd.github+json",
+              authorization: `Bearer ${token}`,
+              "user-agent": "player-server-bot/1.0",
+            },
+          },
+        );
+        if (!res.ok) {
+          console.warn(`Warning: GitHub code search failed (HTTP ${res.status}) for ${q}`);
+          continue;
+        }
+        const data = await res.json();
+        for (const item of data.items || []) {
+          const rawUrl = String(item.html_url || "")
+            .replace("https://github.com/", "https://raw.githubusercontent.com/")
+            .replace("/blob/", "/");
+          if (!rawUrl.startsWith("https://raw.githubusercontent.com/")) continue;
+          const fileRes = await fetch(rawUrl, { headers: { "user-agent": "player-server-bot/1.0" } });
+          if (fileRes.ok) texts.push(await fileRes.text());
+        }
+      } catch (err) {
+        console.warn(`Warning: search query error for ${q}: ${err?.message || err}`);
+      }
+    }
+  }
+
+  const discovered = [];
+  for (const text of texts) {
+    discovered.push(...extractTemplatesFromText(text, targetName));
+  }
+  return discovered;
+}
+
 export async function run() {
   const args = process.argv.slice(2);
   const getArg = (flag) => {
@@ -159,23 +366,25 @@ export async function run() {
   const sampleIds = JSON.parse(getArg("--sample-ids") || process.env.SYNC_SAMPLE_IDS || "{}");
   const feedUrl = getArg("--feed-url") || process.env.FEED_URL || "";
   const dryRun = args.includes("--dry-run");
+  const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || "";
 
   if (!targetName) {
     throw new Error("Missing --target <moviebai|animebai>");
   }
 
-  if (!feedUrl) {
-    console.log(`No feed URL configured for ${targetName}. Skipping.`);
-    writeFileSync(summaryPath, JSON.stringify({ target: targetName, repo, added: [], skipped: [], hasChanges: false }, null, 2));
-    return;
-  }
-
   const source = readFileSync(providersFile, "utf8");
   const existing = parseExistingProviders(source);
 
-  const feedRes = await fetch(feedUrl, { headers: { "user-agent": "player-server-bot/1.0" } });
-  if (!feedRes.ok) throw new Error(`Feed request failed: HTTP ${feedRes.status}`);
-  const candidates = extractCandidates(await feedRes.json(), targetName);
+  let candidates;
+  if (feedUrl) {
+    console.log(`Fetching candidates from configured feed: ${feedUrl}`);
+    const feedRes = await fetch(feedUrl, { headers: { "user-agent": "player-server-bot/1.0" } });
+    if (!feedRes.ok) throw new Error(`Feed request failed: HTTP ${feedRes.status}`);
+    candidates = extractCandidates(await feedRes.json(), targetName);
+  } else {
+    console.log(`Auto-discovering ${targetName} player servers from public GitHub lists...`);
+    candidates = await discoverFromGitHub(targetName, token);
+  }
 
   const seenIds = new Set(existing.ids);
   const seenUrls = new Set(existing.urls);
@@ -193,7 +402,6 @@ export async function run() {
     uniqueNew.push(c);
   }
 
-  const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || "";
   const openPrs = await fetchOpenPrs(repo, token);
   const afterPrDedupe = dedupeAgainstOpenPrs(uniqueNew, openPrs);
   for (const c of uniqueNew) {
@@ -217,9 +425,16 @@ export async function run() {
     writeFileSync(providersFile, updated, "utf8");
   }
 
-  const summary = { target: targetName, repo, hasChanges: healthy.length > 0, added: healthy, skipped, dryRun };
+  const summary = {
+    target: targetName,
+    repo,
+    hasChanges: healthy.length > 0,
+    added: healthy,
+    skipped,
+    dryRun,
+  };
   writeFileSync(summaryPath, JSON.stringify(summary, null, 2));
-  console.log(`Done: ${healthy.length} new healthy server(s), ${skipped.length} skipped.`);
+  console.log(`Done: ${candidates.length} discovered, ${healthy.length} new healthy server(s), ${skipped.length} skipped.`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
