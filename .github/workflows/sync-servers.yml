@@ -1,0 +1,77 @@
+name: Sync Player Servers
+
+on:
+  schedule:
+    # Runs every two weeks (1st and 15th of each month at 00:00 UTC)
+    - cron: "0 0 1,15 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Run bot unit tests
+        run: node --test scripts/sync-servers.test.mjs
+
+      - name: Discover, deduplicate, and health-check servers
+        id: sync
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FEED_URL: ${{ vars.MOVIEBAI_FEED_URL }}
+        run: |
+          node scripts/sync-servers.mjs \
+            --target moviebai \
+            --repo "${{ github.repository }}" \
+            --sample-ids '{"tmdbId":"550","imdbId":"tt0137523","season":"1","episode":"1"}' \
+            --summary sync-summary.json
+          node -e '
+            const fs = require("node:fs");
+            const s = JSON.parse(fs.readFileSync("sync-summary.json", "utf8"));
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `has_changes=${s.hasChanges}\n`);
+            if (s.hasChanges) {
+              const added = s.added.map(a => `- **${a.label}** (\`${a.id}\`): \`${a.url}\` (HTTP ${a.status})`).join("\n");
+              const skipped = s.skipped.length
+                ? "\n\n### Skipped\n" + s.skipped.map(x => `- \`${x.id}\`: ${x.reason}`).join("\n")
+                : "";
+              const body = `### New verified player servers\n\n${added}${skipped}\n\n---\nAutomated bi-weekly sync.`;
+              fs.writeFileSync("pr-body.md", body);
+            }
+          '
+
+      - name: Run project checks (check, test, build)
+        if: steps.sync.outputs.has_changes == 'true'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm check
+          pnpm test
+          pnpm build
+
+      - name: Create Pull Request
+        if: steps.sync.outputs.has_changes == 'true'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ github.token }}
+          branch: bot/add-player-servers
+          delete-branch: true
+          commit-message: "chore: add new verified player servers"
+          title: "chore: add new player servers"
+          body-path: pr-body.md
+          labels: |
+            automated
+            player-servers
+          reviewers: Drakaniia

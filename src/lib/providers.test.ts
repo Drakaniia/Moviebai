@@ -56,16 +56,24 @@ describe("automatic servers", () => {
       "https://vidapi.xyz/embed/tv/tt0903747/2/5",
       "https://sv2.nontongo.stream/soap/tv/tt0903747/2/5",
     ]);
-    assert.deepEqual(movie.streams.slice(-3).map(s => s.url), [
-      "https://vidnest.fun/movie/550",
-      "https://player.vidzee.wtf/embed/movie/550",
-      "https://vidrock.net/movie/550",
-    ]);
-    assert.deepEqual(episode.streams.slice(-3).map(s => s.url), [
-      "https://vidnest.fun/tv/1396/2/5",
-      "https://player.vidzee.wtf/embed/tv/1396/2/5",
-      "https://vidrock.net/tv/1396/2/5",
-    ]);
+    assert.deepEqual(
+      ["builtin-vidnest-embed", "builtin-vidzee-embed", "builtin-vidrock-embed"]
+        .map((id) => movie.streams.find((s) => s.id === id)?.url),
+      [
+        "https://vidnest.fun/movie/550",
+        "https://player.vidzee.wtf/embed/movie/550",
+        "https://vidrock.net/movie/550",
+      ],
+    );
+    assert.deepEqual(
+      ["builtin-vidnest-embed", "builtin-vidzee-embed", "builtin-vidrock-embed"]
+        .map((id) => episode.streams.find((s) => s.id === id)?.url),
+      [
+        "https://vidnest.fun/tv/1396/2/5",
+        "https://player.vidzee.wtf/embed/tv/1396/2/5",
+        "https://vidrock.net/tv/1396/2/5",
+      ],
+    );
     assert.ok(episode.streams.every((s) => s.kind === "embed"));
     const missingImdb = await resolveAllStreams(providers, {
       tmdbId: 1396, imdbId: null, mediaType: "tv", title: "Breaking Bad",
