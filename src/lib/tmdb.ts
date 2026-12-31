@@ -1,14 +1,16 @@
-import { mapList, tmdbGet, type TmdbRawItem } from "./tmdb-client.ts";
+import { dedupeMedia, mapList, tmdbGet, type TmdbRawItem } from "./tmdb-client.ts";
 import { DEMO_DETAILS, EXPLORE_CHANNELS, type ChannelItem } from "./tmdb-data.ts";
 import { fetchHomeComingSoon } from "./tmdb-upcoming.ts";
 import type { UpcomingItem } from "./upcoming.ts";
 import type {
   CastMember,
+  CrewMember,
   Episode,
   Genre,
   MediaDetail,
   MediaItem,
   MediaType,
+  PersonDetail,
   SeasonSummary,
 } from "./types.ts";
 
@@ -16,6 +18,9 @@ export {
   COMMON_GENRES,
   DEMO_DETAILS,
   EXPLORE_CHANNELS,
+  LANGUAGE_OPTIONS,
+  MIN_RATING_OPTIONS,
+  MOVIE_CERTIFICATIONS,
   genreNames,
   type ChannelItem,
 } from "./tmdb-data.ts";
@@ -35,10 +40,12 @@ export {
 } from "./tmdb-quality.ts";
 export {
   buildDiscoverParams,
+  isImdbId,
   monthDateRange,
   periodStart,
   searchOrDiscover,
   type PeriodKey,
+  type RuntimeKey,
   type SearchFilterOptions,
   type SortKey,
 } from "./tmdb-search.ts";
@@ -111,6 +118,7 @@ export async function fetchHomeCatalog(apiKey: string, region?: string): Promise
 export interface HomeCollection {
   id: string;
   label: string;
+  ranked?: boolean;
   requests: Array<{
     path: string;
     fallbackType?: MediaType;
@@ -123,6 +131,18 @@ export const HOME_COLLECTIONS: HomeCollection[] = [
     id: "new-movies",
     label: "New Movies",
     requests: [{ path: "/movie/now_playing", fallbackType: "movie" }],
+  },
+  {
+    id: "top-movies",
+    label: "Top 250 Movies",
+    ranked: true,
+    requests: [{ path: "/movie/top_rated", fallbackType: "movie" }],
+  },
+  {
+    id: "top-tv",
+    label: "Top 250 TV",
+    ranked: true,
+    requests: [{ path: "/tv/top_rated", fallbackType: "tv" }],
   },
   {
     id: "trending-today",
@@ -304,11 +324,30 @@ interface TmdbDetailPayload extends TmdbRawItem {
   genres?: Genre[];
   imdb_id?: string | null;
   external_ids?: { imdb_id?: string | null };
+  origin_country?: string[];
+  production_countries?: Array<{ iso_3166_1: string }>;
+  production_companies?: Array<{ id: number; name: string; logo_path?: string | null }>;
+  created_by?: Array<{ id: number; name: string; profile_path?: string | null }>;
+  release_dates?: {
+    results?: Array<{
+      iso_3166_1: string;
+      release_dates?: Array<{ certification?: string }>;
+    }>;
+  };
+  content_ratings?: {
+    results?: Array<{ iso_3166_1: string; rating?: string }>;
+  };
   credits?: {
     cast?: Array<{
       id: number;
       name: string;
       character?: string;
+      profile_path?: string | null;
+    }>;
+    crew?: Array<{
+      id: number;
+      name: string;
+      job?: string;
       profile_path?: string | null;
     }>;
   };
@@ -326,6 +365,9 @@ interface TmdbDetailPayload extends TmdbRawItem {
 }
 
 type TmdbCastMember = NonNullable<NonNullable<TmdbDetailPayload["credits"]>["cast"]>[number];
+type TmdbCrewMember = NonNullable<NonNullable<TmdbDetailPayload["credits"]>["crew"]>[number];
+
+const KEY_CREW_JOBS = new Set(["Director", "Writer", "Screenplay", "Creator", "Showrunner"]);
 
 /** Top-billed cast, one entry per person: TMDB lists an actor once per role, and the UI keys cast by id. */
 export function mapCast(raw: TmdbCastMember[]): CastMember[] {
@@ -341,6 +383,51 @@ export function mapCast(raw: TmdbCastMember[]): CastMember[] {
   return [...byId.values()];
 }
 
+/** Key creative roles (Creator, Director, Writer), merged per person like mapCast. */
+export function mapCrew(
+  rawCrew: TmdbCrewMember[] = [],
+  createdBy: NonNullable<TmdbDetailPayload["created_by"]> = [],
+): CrewMember[] {
+  const byId = new Map<number, CrewMember>();
+  const add = (id: number, name: string, job: string, profilePath?: string | null) => {
+    const known = byId.get(id);
+    if (known) {
+      if (!known.job.split(" / ").includes(job)) known.job = `${known.job} / ${job}`;
+    } else if (byId.size < 6) {
+      byId.set(id, { id, name, job, profilePath: profilePath ?? null });
+    }
+  };
+  for (const creator of createdBy) add(creator.id, creator.name, "Creator", creator.profile_path);
+  for (const member of rawCrew) {
+    if (member.job && KEY_CREW_JOBS.has(member.job)) {
+      add(member.id, member.name, member.job, member.profile_path);
+    }
+  }
+  return [...byId.values()];
+}
+
+/** Picks US age rating/certification first, falling back to any non-empty entry. */
+export function pickCertification(
+  payload: Pick<TmdbDetailPayload, "release_dates" | "content_ratings">,
+  mediaType: MediaType,
+): string | null {
+  if (mediaType === "tv") {
+    const entries = payload.content_ratings?.results ?? [];
+    const us = entries.find((r) => r.iso_3166_1 === "US" && r.rating?.trim());
+    return (us?.rating || entries.find((r) => r.rating?.trim())?.rating)?.trim() || null;
+  }
+  const countries = payload.release_dates?.results ?? [];
+  const ordered = [
+    ...countries.filter((c) => c.iso_3166_1 === "US"),
+    ...countries.filter((c) => c.iso_3166_1 !== "US"),
+  ];
+  for (const country of ordered) {
+    const cert = country.release_dates?.find((r) => r.certification?.trim())?.certification?.trim();
+    if (cert) return cert;
+  }
+  return null;
+}
+
 export async function fetchMediaDetail(
   apiKey: string,
   mediaType: MediaType,
@@ -354,12 +441,20 @@ export async function fetchMediaDetail(
     };
   }
 
+  const certField = mediaType === "movie" ? "release_dates" : "content_ratings";
   const raw = await tmdbGet<TmdbDetailPayload>(apiKey, `/${mediaType}/${id}`, {
-    append_to_response: "credits,videos,external_ids,recommendations",
+    append_to_response: `credits,videos,external_ids,recommendations,${certField}`,
   });
 
   const trailerKey = pickTrailerKey(raw.videos?.results);
   const cast = mapCast(raw.credits?.cast ?? []);
+  const crew = mapCrew(raw.credits?.crew ?? [], raw.created_by ?? []);
+  const originCountries = raw.origin_country?.length
+    ? raw.origin_country
+    : (raw.production_countries ?? []).map((c) => c.iso_3166_1).filter(Boolean);
+  const productionCompanies = (raw.production_companies ?? [])
+    .slice(0, 6)
+    .map((c) => ({ id: c.id, name: c.name, logoPath: c.logo_path ?? null }));
 
   const seasons: SeasonSummary[] = (raw.seasons ?? [])
     .filter((s) => s.season_number > 0)
@@ -391,10 +486,60 @@ export async function fetchMediaDetail(
     status: raw.status || "",
     genres: raw.genres ?? [],
     imdbId: raw.imdb_id || raw.external_ids?.imdb_id || null,
+    certification: pickCertification(raw, mediaType),
+    originCountries,
+    productionCompanies,
+    crew,
     cast,
     trailerKey,
     seasons,
     recommendations: mapList(raw.recommendations?.results, mediaType).slice(0, 12),
+  };
+}
+
+interface TmdbPersonPayload {
+  id: number;
+  name?: string;
+  biography?: string;
+  profile_path?: string | null;
+  known_for_department?: string;
+  birthday?: string | null;
+  place_of_birth?: string | null;
+  combined_credits?: {
+    cast?: Array<TmdbRawItem & { popularity?: number }>;
+    crew?: Array<TmdbRawItem & { popularity?: number }>;
+  };
+}
+
+export async function fetchPersonDetail(apiKey: string, personId: number): Promise<PersonDetail | null> {
+  if (!apiKey.trim()) {
+    const match = DEMO_DETAILS.flatMap((d) => d.cast).find((c) => c.id === personId);
+    if (!match) return null;
+    return {
+      id: match.id,
+      name: match.name,
+      biography: "",
+      profilePath: match.profilePath,
+      knownFor: "Acting",
+      birthday: null,
+      placeOfBirth: null,
+      credits: DEMO_DETAILS.filter((d) => d.cast.some((c) => c.id === personId)),
+    };
+  }
+  const raw = await tmdbGet<TmdbPersonPayload>(apiKey, `/person/${personId}`, {
+    append_to_response: "combined_credits",
+  });
+  const combined = [...(raw.combined_credits?.cast ?? []), ...(raw.combined_credits?.crew ?? [])]
+    .sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0));
+  return {
+    id: raw.id,
+    name: raw.name || "Unknown",
+    biography: raw.biography || "",
+    profilePath: raw.profile_path ?? null,
+    knownFor: raw.known_for_department || "",
+    birthday: raw.birthday ?? null,
+    placeOfBirth: raw.place_of_birth ?? null,
+    credits: dedupeMedia(mapList(combined)),
   };
 }
 

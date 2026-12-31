@@ -1,4 +1,4 @@
-import { mapList, runDetailSlot, tmdbGet, type TmdbRawItem } from "./tmdb-client.ts";
+import { dedupeMedia, mapList, runDetailSlot, tmdbGet, type TmdbRawItem } from "./tmdb-client.ts";
 import { DEMO_DETAILS } from "./tmdb-data.ts";
 import { cacheMovieQuality, fetchMovieQuality, tvQuality } from "./tmdb-quality.ts";
 import type { MediaItem, MediaType } from "./types.ts";
@@ -8,6 +8,11 @@ export interface SearchFilterOptions {
   mediaType: "all" | MediaType;
   genreId?: number;
   country?: string;
+  language?: string;
+  minRating?: number;
+  certification?: string;
+  runtime?: RuntimeKey;
+  personId?: number;
   year?: string;
   month?: number;
   providerId?: number;
@@ -19,6 +24,12 @@ export interface SearchFilterOptions {
 
 export type SortKey = "popular" | "views" | "rating";
 export type PeriodKey = "all" | "week" | "month" | "year";
+export type RuntimeKey = "all" | "short" | "medium" | "long";
+
+/** Matches standard IMDb title IDs (e.g. tt0111161). */
+export function isImdbId(query: string): boolean {
+  return /^tt\d{6,10}$/i.test(query.trim());
+}
 
 /** ISO date (YYYY-MM-DD) for the start of a period window, or undefined for all time. */
 export function periodStart(period: PeriodKey | undefined, now = new Date()): string | undefined {
@@ -54,12 +65,20 @@ export function buildDiscoverParams(
         : "popularity.desc";
   const monthRange = monthDateRange(opts.month, opts.year, now);
   const since = monthRange || opts.year ? undefined : periodStart(opts.period, now);
+  const minVotes = opts.sort === "rating" ? (since || monthRange ? 20 : 200) : opts.minRating ? 50 : undefined;
   const params: Record<string, string | number | undefined> = {
     sort_by: sortBy,
-    // Without a vote floor, rating sort is topped by titles with a single 10/10 vote.
-    "vote_count.gte": opts.sort !== "rating" ? undefined : since || monthRange ? 20 : 200,
+    // Without a vote floor, rating sort/filter is topped by titles with a single 10/10 vote.
+    "vote_count.gte": minVotes,
+    "vote_average.gte": opts.minRating && opts.minRating > 0 ? opts.minRating : undefined,
     with_genres: opts.genreId,
     with_origin_country: opts.country?.trim().toUpperCase() || undefined,
+    with_original_language: opts.language?.trim().toLowerCase() || undefined,
+    // TMDB v3 discover supports certification on movies only.
+    certification_country: targetType === "movie" && opts.certification ? "US" : undefined,
+    certification: targetType === "movie" && opts.certification ? opts.certification : undefined,
+    "with_runtime.lte": opts.runtime === "short" ? 90 : opts.runtime === "medium" ? 150 : undefined,
+    "with_runtime.gte": opts.runtime === "medium" ? 90 : opts.runtime === "long" ? 150 : undefined,
     with_watch_providers: opts.providerId,
     watch_region: opts.providerId ? "US" : undefined,
     with_companies: opts.companyIds?.join("|") || undefined,
@@ -109,13 +128,20 @@ export async function searchOrDiscover(
 
   if (!apiKey.trim()) {
     const since = monthRange || opts.year ? undefined : periodStart(opts.period);
+    const imdbQuery = isImdbId(q) ? q.toLowerCase() : null;
     const filtered = DEMO_DETAILS.filter((item) => {
       // All four open movies in the demo catalog are Blender Foundation (NL) productions.
       if (companies.length && !companies.includes(6908)) return false;
       if (country && country !== "NL") return false;
+      if (opts.personId && !item.cast.some((c) => c.id === opts.personId)) return false;
       if (opts.mediaType !== "all" && item.mediaType !== opts.mediaType) return false;
       if (opts.genreId && !item.genreIds.includes(opts.genreId)) return false;
+      if (opts.minRating && item.voteAverage < opts.minRating) return false;
+      if (opts.runtime === "short" && (item.runtime ?? 0) > 90) return false;
+      if (opts.runtime === "medium" && ((item.runtime ?? 0) < 90 || (item.runtime ?? 0) > 150)) return false;
+      if (opts.runtime === "long" && (item.runtime ?? 0) < 150) return false;
       if (!matchesDate(item.releaseDate, since)) return false;
+      if (imdbQuery) return item.imdbId?.toLowerCase() === imdbQuery;
       if (q && !`${item.title} ${item.overview}`.toLowerCase().includes(q.toLowerCase())) {
         return false;
       }
@@ -123,6 +149,38 @@ export async function searchOrDiscover(
     }).map((item) => ({ ...item, quality: "hd" as const }));
     if (opts.sort === "rating") filtered.sort((a, b) => b.voteAverage - a.voteAverage);
     return { items: filtered, isDemo: true, hasMore: false };
+  }
+
+  if (q && isImdbId(q)) {
+    const found = await tmdbGet<{ movie_results?: TmdbRawItem[]; tv_results?: TmdbRawItem[] }>(
+      apiKey,
+      `/find/${q.toLowerCase()}`,
+      { external_source: "imdb_id" },
+    );
+    let items = [
+      ...(opts.mediaType === "tv" ? [] : mapList(found.movie_results, "movie")),
+      ...(opts.mediaType === "movie" ? [] : mapList(found.tv_results, "tv")),
+    ];
+    if (opts.genreId) items = items.filter((i) => i.genreIds.includes(opts.genreId!));
+    if (opts.minRating) items = items.filter((i) => i.voteAverage >= opts.minRating!);
+    return { items, isDemo: false, hasMore: false };
+  }
+
+  if (opts.personId && !q) {
+    if (page > 1) return { items: [], isDemo: false, hasMore: false };
+    const credits = await tmdbGet<{
+      cast?: Array<TmdbRawItem & { popularity?: number }>;
+      crew?: Array<TmdbRawItem & { popularity?: number }>;
+    }>(apiKey, `/person/${opts.personId}/combined_credits`);
+    const combined = [...(credits.cast ?? []), ...(credits.crew ?? [])]
+      .sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0));
+    let items = dedupeMedia(mapList(combined));
+    if (opts.mediaType !== "all") items = items.filter((i) => i.mediaType === opts.mediaType);
+    if (opts.genreId) items = items.filter((i) => i.genreIds.includes(opts.genreId!));
+    if (opts.minRating) items = items.filter((i) => i.voteAverage >= opts.minRating!);
+    if (monthRange || opts.year) items = items.filter((i) => matchesDate(i.releaseDate));
+    if (opts.sort === "rating") items.sort((a, b) => b.voteAverage - a.voteAverage);
+    return { items, isDemo: false, hasMore: false };
   }
 
   if (q) {
@@ -141,6 +199,9 @@ export async function searchOrDiscover(
     );
     if (opts.genreId) {
       items = items.filter((i) => i.genreIds.includes(opts.genreId!));
+    }
+    if (opts.minRating) {
+      items = items.filter((i) => i.voteAverage >= opts.minRating!);
     }
     if (monthRange || opts.year) {
       items = items.filter((i) => matchesDate(i.releaseDate));

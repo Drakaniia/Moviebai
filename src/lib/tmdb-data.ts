@@ -15,6 +15,25 @@ export const COMMON_GENRES: Genre[] = [
   { id: 53, name: "Thriller" },
 ];
 
+export const LANGUAGE_OPTIONS = [
+  { code: "en", name: "English" },
+  { code: "ko", name: "Korean" },
+  { code: "ja", name: "Japanese" },
+  { code: "tl", name: "Filipino" },
+  { code: "es", name: "Spanish" },
+  { code: "fr", name: "French" },
+  { code: "de", name: "German" },
+  { code: "zh", name: "Chinese" },
+  { code: "hi", name: "Hindi" },
+  { code: "it", name: "Italian" },
+  { code: "pt", name: "Portuguese" },
+  { code: "th", name: "Thai" },
+] as const;
+
+export const MOVIE_CERTIFICATIONS = ["G", "PG", "PG-13", "R", "NC-17"] as const;
+
+export const MIN_RATING_OPTIONS = [6, 7, 8, 9] as const;
+
 const EXTRA_GENRE_NAMES: Record<number, string> = {
   10751: "Family",
   10752: "War",

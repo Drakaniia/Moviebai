@@ -7,12 +7,17 @@ import {
   clearTmdbCache,
   fetchExploreChannels,
   fetchHomeCollection,
+  fetchMediaDetail,
+  fetchPersonDetail,
   genreNames,
   isBearerToken,
+  isImdbId,
   mapCast,
+  mapCrew,
   mapTmdbItem,
   monthDateRange,
   periodStart,
+  pickCertification,
   pickTrailerKey,
   qualityFromReleaseDates,
   searchOrDiscover,
@@ -74,6 +79,8 @@ describe("home collections", () => {
     const labels = HOME_COLLECTIONS.map((c) => c.label);
     for (const expected of [
       "New Movies",
+      "Top 250 Movies",
+      "Top 250 TV",
       "Trending Today",
       "K-Drama",
       "Popular Shows",
@@ -157,6 +164,137 @@ describe("buildDiscoverParams", () => {
 
     assert.equal(buildDiscoverParams("movie", { query: "", mediaType: "movie", country: "kr" }, now).with_origin_country, "KR");
     assert.equal(buildDiscoverParams("tv", { query: "", mediaType: "tv", country: "" }, now).with_origin_country, undefined);
+
+    const imdbFilters = buildDiscoverParams(
+      "movie",
+      { query: "", mediaType: "movie", language: "KO", minRating: 8, certification: "R", runtime: "medium" },
+      now,
+    );
+    assert.equal(imdbFilters.with_original_language, "ko");
+    assert.equal(imdbFilters["vote_average.gte"], 8);
+    assert.equal(imdbFilters["vote_count.gte"], 50);
+    assert.equal(imdbFilters.certification_country, "US");
+    assert.equal(imdbFilters.certification, "R");
+    assert.equal(imdbFilters["with_runtime.gte"], 90);
+    assert.equal(imdbFilters["with_runtime.lte"], 150);
+
+    const tvCert = buildDiscoverParams("tv", { query: "", mediaType: "tv", certification: "R", runtime: "long" }, now);
+    assert.equal(tvCert.certification, undefined);
+    assert.equal(tvCert.certification_country, undefined);
+    assert.equal(tvCert["with_runtime.gte"], 150);
+  });
+});
+
+describe("IMDb-style helpers", () => {
+  it("detects IMDb title IDs and routes /find lookups", async () => {
+    assert.equal(isImdbId("tt0111161"), true);
+    assert.equal(isImdbId("  TT12345678  "), true);
+    assert.equal(isImdbId("dune"), false);
+    assert.equal(isImdbId("tt123"), false);
+
+    const demoMatch = await searchOrDiscover("", { query: "tt2285752", mediaType: "all" });
+    assert.deepEqual(demoMatch.items.map((i) => i.title), ["Tears of Steel"]);
+
+    clearTmdbCache();
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string) => {
+      const u = new URL(url);
+      if (u.pathname === "/3/find/tt0111161") {
+        assert.equal(u.searchParams.get("external_source"), "imdb_id");
+        return new Response(JSON.stringify({
+          movie_results: [{ id: 278, title: "Shawshank", vote_average: 8.7 }],
+          tv_results: [],
+        }));
+      }
+      return new Response(JSON.stringify({ movie_results: [], tv_results: [] }));
+    }) as typeof fetch;
+    try {
+      const found = await searchOrDiscover("key", { query: "tt0111161", mediaType: "all" });
+      assert.deepEqual(found.items.map((i) => `${i.mediaType}:${i.id}`), ["movie:278"]);
+    } finally {
+      globalThis.fetch = realFetch;
+      clearTmdbCache();
+    }
+  });
+
+  it("maps crew roles, picks US certifications, and loads detail & person extras", async () => {
+    const crew = mapCrew(
+      [
+        { id: 10, name: "Jane", job: "Director" },
+        { id: 10, name: "Jane", job: "Writer" },
+        { id: 11, name: "Bob", job: "Gaffer" },
+      ],
+      [{ id: 12, name: "Alex" }],
+    );
+    assert.deepEqual(crew.map((c) => [c.id, c.job]), [[12, "Creator"], [10, "Director / Writer"]]);
+
+    assert.equal(
+      pickCertification({
+        release_dates: {
+          results: [
+            { iso_3166_1: "GB", release_dates: [{ certification: "15" }] },
+            { iso_3166_1: "US", release_dates: [{ certification: "" }, { certification: "PG-13" }] },
+          ],
+        },
+      }, "movie"),
+      "PG-13",
+    );
+    assert.equal(
+      pickCertification({
+        content_ratings: {
+          results: [{ iso_3166_1: "US", rating: "TV-MA" }],
+        },
+      }, "tv"),
+      "TV-MA",
+    );
+
+    clearTmdbCache();
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string) => {
+      const u = new URL(url);
+      if (u.pathname === "/3/movie/42") {
+        assert.match(u.searchParams.get("append_to_response") ?? "", /release_dates/);
+        return new Response(JSON.stringify({
+          id: 42,
+          title: "Sample",
+          imdb_id: "tt0000042",
+          production_countries: [{ iso_3166_1: "US" }],
+          production_companies: [{ id: 3, name: "Pixar", logo_path: "/p.png" }],
+          release_dates: { results: [{ iso_3166_1: "US", release_dates: [{ certification: "PG" }] }] },
+          credits: { cast: [], crew: [{ id: 9, name: "Dir", job: "Director" }] },
+        }));
+      }
+      if (u.pathname === "/3/person/9" || u.pathname === "/3/person/9/combined_credits") {
+        return new Response(JSON.stringify({
+          id: 9,
+          name: "Dir",
+          known_for_department: "Directing",
+          combined_credits: {
+            cast: [{ id: 1, media_type: "movie", title: "Alpha", popularity: 5 }],
+            crew: [{ id: 1, media_type: "movie", title: "Alpha", popularity: 5 }, { id: 2, media_type: "tv", name: "Beta", popularity: 10 }],
+          },
+          cast: [{ id: 1, media_type: "movie", title: "Alpha", popularity: 5 }],
+          crew: [{ id: 2, media_type: "tv", name: "Beta", popularity: 10 }],
+        }));
+      }
+      return new Response("{}");
+    }) as typeof fetch;
+    try {
+      const detail = await fetchMediaDetail("key", "movie", 42);
+      assert.equal(detail.certification, "PG");
+      assert.deepEqual(detail.originCountries, ["US"]);
+      assert.deepEqual(detail.productionCompanies?.map((c) => c.id), [3]);
+      assert.deepEqual(detail.crew?.map((c) => c.name), ["Dir"]);
+
+      const person = await fetchPersonDetail("key", 9);
+      assert.deepEqual(person?.credits.map((i) => `${i.mediaType}:${i.id}`), ["tv:2", "movie:1"]);
+
+      const byPerson = await searchOrDiscover("key", { query: "", mediaType: "movie", personId: 9 });
+      assert.deepEqual(byPerson.items.map((i) => `${i.mediaType}:${i.id}`), ["movie:1"]);
+    } finally {
+      globalThis.fetch = realFetch;
+      clearTmdbCache();
+    }
   });
 });
 
