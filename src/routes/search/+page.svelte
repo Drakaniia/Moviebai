@@ -3,17 +3,27 @@
   import { page } from "$app/state";
   import MediaCard from "#lib/components/MediaCard.svelte";
   import SearchFilters from "#lib/components/SearchFilters.svelte";
+  import { mediaImageUrl } from "#lib/image-cache.svelte";
   import { appStore } from "#lib/state.svelte";
   import { readCompanyIds } from "#lib/studios";
   import { VALID_REGIONS } from "#lib/upcoming";
   import {
+    LANGUAGE_OPTIONS,
+    MIN_RATING_OPTIONS,
+    MOVIE_CERTIFICATIONS,
     dedupeMedia,
+    fetchPersonDetail,
     searchOrDiscover,
     type PeriodKey,
+    type RuntimeKey,
     type SearchFilterOptions,
     type SortKey,
   } from "#lib/tmdb";
-  import type { MediaItem, MediaType } from "#lib/types";
+  import type { MediaItem, MediaType, PersonDetail } from "#lib/types";
+
+  const VALID_LANGS = new Set<string>(LANGUAGE_OPTIONS.map((l) => l.code));
+  const VALID_CERTS = new Set<string>(MOVIE_CERTIFICATIONS);
+  const VALID_RATINGS = new Set<number>(MIN_RATING_OPTIONS);
 
   function parseIntParam(raw: string | null): number | undefined {
     if (!raw) return undefined;
@@ -43,15 +53,51 @@
     return VALID_REGIONS.has(upper) ? upper : "";
   }
 
+  function parseLanguageParam(raw: string | null): string {
+    const lower = (raw ?? "").trim().toLowerCase();
+    return VALID_LANGS.has(lower) ? lower : "";
+  }
+
+  function parseMinRatingParam(raw: string | null): number | undefined {
+    const n = parseIntParam(raw);
+    return n && VALID_RATINGS.has(n) ? n : undefined;
+  }
+
+  function parseCertParam(raw: string | null): string {
+    const upper = (raw ?? "").trim().toUpperCase();
+    return VALID_CERTS.has(upper) ? upper : "";
+  }
+
+  function parseRuntimeParam(raw: string | null): RuntimeKey {
+    return raw === "short" || raw === "medium" || raw === "long" ? raw : "all";
+  }
+
   // Restoring N pages fires N requests (2N for "All"), so cap what the URL can ask for.
   function parsePageParam(raw: string | null): number {
     return Math.min(parseIntParam(raw) ?? 1, 20);
+  }
+
+  function formatBirthday(iso: string | null): string {
+    if (!iso) return "";
+    const parts = iso.split("-").map(Number);
+    if (parts.length !== 3 || parts.some(Number.isNaN)) return iso;
+    return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
+      new Date(parts[0], parts[1] - 1, parts[2]),
+    );
   }
 
   let query = $state(page.url.searchParams.get("q") ?? "");
   let mediaType = $state<"all" | MediaType>(parseTypeParam(page.url.searchParams.get("type")));
   let genreId = $state<number | undefined>(parseIntParam(page.url.searchParams.get("genre")));
   let country = $state(parseCountryParam(page.url.searchParams.get("country")));
+  let language = $state(parseLanguageParam(page.url.searchParams.get("lang")));
+  let minRating = $state<number | undefined>(parseMinRatingParam(page.url.searchParams.get("rating")));
+  let certification = $state(parseCertParam(page.url.searchParams.get("cert")));
+  let runtime = $state<RuntimeKey>(parseRuntimeParam(page.url.searchParams.get("runtime")));
+  let personId = $state<number | undefined>(parseIntParam(page.url.searchParams.get("person")));
+  let personName = $state(page.url.searchParams.get("personName") ?? "");
+  let personDetail = $state<PersonDetail | null>(null);
+  let bioExpanded = $state(false);
   let year = $state(page.url.searchParams.get("year") ?? "");
   let month = $state<number | undefined>(parseMonthParam(page.url.searchParams.get("month")));
   let providerId = $state<number | undefined>(parseIntParam(page.url.searchParams.get("provider")));
@@ -107,6 +153,12 @@
     mediaType = parseTypeParam(params.get("type"));
     genreId = parseIntParam(params.get("genre"));
     country = parseCountryParam(params.get("country"));
+    language = parseLanguageParam(params.get("lang"));
+    minRating = parseMinRatingParam(params.get("rating"));
+    certification = parseCertParam(params.get("cert"));
+    runtime = parseRuntimeParam(params.get("runtime"));
+    personId = parseIntParam(params.get("person"));
+    personName = params.get("personName") ?? "";
     year = params.get("year") ?? "";
     month = parseMonthParam(params.get("month"));
     providerId = parseIntParam(params.get("provider"));
@@ -120,10 +172,35 @@
 
   $effect(() => {
     const key = appStore.apiKey;
+    const pid = personId;
+    personDetail = null;
+    bioExpanded = false;
+    if (!pid) return;
+    let cancelled = false;
+    fetchPersonDetail(key, pid)
+      .then((info) => {
+        if (!cancelled) personDetail = info;
+      })
+      .catch(() => {
+        if (!cancelled) personDetail = null;
+      });
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  $effect(() => {
+    const key = appStore.apiKey;
     const currentQuery = query;
     const currentType = mediaType;
     const currentGenre = genreId;
     const currentCountry = country;
+    const currentLanguage = language;
+    const currentMinRating = minRating;
+    const currentCertification = certification;
+    const currentRuntime = runtime;
+    const currentPersonId = personId;
+    const currentPersonName = personName;
     const currentYear = year.trim();
     const currentMonth = month;
     const currentProvider = providerId;
@@ -150,6 +227,22 @@
       else params.delete("genre");
       if (currentCountry) params.set("country", currentCountry);
       else params.delete("country");
+      if (currentLanguage) params.set("lang", currentLanguage);
+      else params.delete("lang");
+      if (currentMinRating) params.set("rating", String(currentMinRating));
+      else params.delete("rating");
+      if (currentCertification) params.set("cert", currentCertification);
+      else params.delete("cert");
+      if (currentRuntime !== "all") params.set("runtime", currentRuntime);
+      else params.delete("runtime");
+      if (currentPersonId) {
+        params.set("person", String(currentPersonId));
+        if (currentPersonName) params.set("personName", currentPersonName);
+        else params.delete("personName");
+      } else {
+        params.delete("person");
+        params.delete("personName");
+      }
       if (validYear) params.set("year", validYear);
       else params.delete("year");
       if (currentMonth) params.set("month", String(currentMonth));
@@ -179,6 +272,11 @@
         mediaType: currentType,
         genreId: currentGenre,
         country: currentCountry || undefined,
+        language: currentLanguage || undefined,
+        minRating: currentMinRating,
+        certification: currentCertification || undefined,
+        runtime: currentRuntime !== "all" ? currentRuntime : undefined,
+        personId: currentPersonId,
         year: validYear,
         month: currentMonth,
         providerId: currentProvider,
@@ -218,6 +316,10 @@
     bind:mediaType
     bind:genreId
     bind:country
+    bind:language
+    bind:minRating
+    bind:certification
+    bind:runtime
     bind:year
     bind:month
     bind:sort
@@ -230,18 +332,75 @@
       providerId = undefined;
       channelName = "";
     }}
+    hasPerson={Boolean(personId)}
+    personName={personDetail?.name || personName}
+    onClearPerson={() => {
+      personId = undefined;
+      personName = "";
+      personDetail = null;
+    }}
   />
+
+  {#if personId}
+    {@const displayName = personDetail?.name || personName || "Person"}
+    {@const avatarUrl = personDetail
+      ? mediaImageUrl(personDetail.profilePath, "w342", "w185", appStore.tvMode, 96)
+      : null}
+    <section class="person-card">
+      {#if avatarUrl}
+        <img
+          class="person-avatar"
+          src={avatarUrl}
+          alt={displayName}
+          width="88"
+          height="88"
+          loading="lazy"
+          decoding="async"
+        />
+      {:else}
+        <div class="person-avatar-fallback" aria-hidden="true">
+          {displayName.slice(0, 2).toUpperCase()}
+        </div>
+      {/if}
+      <div class="person-copy">
+        <h1>{displayName}</h1>
+        {#if personDetail}
+          {@const meta = [personDetail.knownFor, formatBirthday(personDetail.birthday), personDetail.placeOfBirth]
+            .filter(Boolean)
+            .join(" · ")}
+          {#if meta}
+            <p class="person-meta">{meta}</p>
+          {/if}
+          {#if personDetail.biography}
+            <p class="person-bio" class:is-expanded={bioExpanded}>{personDetail.biography}</p>
+            {#if personDetail.biography.length > 220}
+              <button
+                type="button"
+                class="bio-toggle"
+                aria-expanded={bioExpanded}
+                onclick={() => (bioExpanded = !bioExpanded)}
+              >
+                {bioExpanded ? "Show less" : "Read more"}
+              </button>
+            {/if}
+          {/if}
+        {:else}
+          <p class="person-meta" role="status" aria-live="polite">Loading profile…</p>
+        {/if}
+      </div>
+    </section>
+  {/if}
 
   {#if error}
     <div class="empty-state">
-      <h3>Search unavailable</h3>
+      <h2>Search unavailable</h2>
       <p>{error}</p>
     </div>
   {:else if loading && results.length === 0}
-    <p class="status" role="status" aria-live="polite">Searching...</p>
+    <p class="status" role="status" aria-live="polite">Searching…</p>
   {:else if results.length === 0}
     <div class="empty-state">
-      <h3>{hasMore ? "No matches on these pages" : "No matching titles"}</h3>
+      <h2>{hasMore ? "No matches on these pages" : "No matching titles"}</h2>
       <p>{hasMore ? "Load more titles or adjust your filters." : "Try a different search term or clear one of your filters."}</p>
     </div>
   {:else}
@@ -254,7 +413,7 @@
   {#if hasMore && !error}
     <div class="load-more">
       <button type="button" class="btn btn-secondary" onclick={loadMore} disabled={loading || loadingMore}>
-        {loadingMore ? "Loading..." : "Load more"}
+        {loadingMore ? "Loading…" : "Load more"}
       </button>
       {#if loadMoreError}<p class="load-more-error" role="alert">{loadMoreError}</p>{/if}
     </div>
@@ -263,6 +422,81 @@
 
 <style>
   .explore-page { padding: 1.4rem var(--rail-pad) 2rem; }
+
+  .person-card {
+    display: flex;
+    gap: 1rem;
+    align-items: flex-start;
+    padding: 1rem 1.2rem;
+    margin-bottom: 1.5rem;
+    border-radius: var(--radius-lg);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+  }
+
+  .person-avatar {
+    width: 88px;
+    height: 88px;
+    border-radius: var(--radius-md);
+    object-fit: cover;
+    object-position: center 20%;
+    flex-shrink: 0;
+  }
+
+  .person-avatar-fallback {
+    width: 88px;
+    height: 88px;
+    border-radius: var(--radius-md);
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    display: grid;
+    place-items: center;
+    font-weight: 700;
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+
+  .person-copy { min-width: 0; }
+  .person-copy h1 {
+    margin: 0;
+    font-size: 1.35rem;
+    overflow-wrap: break-word;
+    text-wrap: balance;
+  }
+  .person-meta { margin: 0.25rem 0 0.5rem; font-size: 0.8rem; color: var(--text-muted); }
+
+  .person-bio {
+    margin: 0;
+    font-size: 0.86rem;
+    color: var(--text-secondary);
+    display: -webkit-box;
+    line-clamp: 3;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .person-bio.is-expanded {
+    display: block;
+    line-clamp: unset;
+    -webkit-line-clamp: unset;
+    overflow: visible;
+  }
+
+  .bio-toggle {
+    margin-top: 0.35rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--cyan);
+    font-size: 0.8rem;
+    font-weight: 600;
+    transition: opacity 140ms ease;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .bio-toggle:hover { opacity: 0.82; }
+  }
 
   .load-more {
     display: flex;
@@ -298,6 +532,9 @@
   @media (max-width: 880px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   @media (max-width: 600px) {
     .explore-page { padding: 1rem var(--rail-pad) 1.5rem; }
+    .person-card { padding: 0.85rem; gap: 0.75rem; }
+    .person-avatar, .person-avatar-fallback { width: 64px; height: 64px; }
+    .bio-toggle { min-height: 44px; display: inline-flex; align-items: center; }
     .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
 </style>
