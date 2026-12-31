@@ -87,7 +87,7 @@
     <p class="collection-error">{error}</p>
   {:else}
     <div class="collection-body" class:is-loading={loading}>
-      <MediaRow title={active.label} {items} />
+      <MediaRow title={active.label} {items} ranked={Boolean(active.ranked)} />
     </div>
   {/if}
 </div>
