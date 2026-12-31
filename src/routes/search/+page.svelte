@@ -5,6 +5,7 @@
   import SearchFilters from "#lib/components/SearchFilters.svelte";
   import { appStore } from "#lib/state.svelte";
   import { readCompanyIds } from "#lib/studios";
+  import { VALID_REGIONS } from "#lib/upcoming";
   import {
     dedupeMedia,
     searchOrDiscover,
@@ -37,6 +38,11 @@
     return raw === "week" || raw === "month" || raw === "year" ? raw : "all";
   }
 
+  function parseCountryParam(raw: string | null): string {
+    const upper = (raw ?? "").trim().toUpperCase();
+    return VALID_REGIONS.has(upper) ? upper : "";
+  }
+
   // Restoring N pages fires N requests (2N for "All"), so cap what the URL can ask for.
   function parsePageParam(raw: string | null): number {
     return Math.min(parseIntParam(raw) ?? 1, 20);
@@ -45,6 +51,7 @@
   let query = $state(page.url.searchParams.get("q") ?? "");
   let mediaType = $state<"all" | MediaType>(parseTypeParam(page.url.searchParams.get("type")));
   let genreId = $state<number | undefined>(parseIntParam(page.url.searchParams.get("genre")));
+  let country = $state(parseCountryParam(page.url.searchParams.get("country")));
   let year = $state(page.url.searchParams.get("year") ?? "");
   let month = $state<number | undefined>(parseMonthParam(page.url.searchParams.get("month")));
   let providerId = $state<number | undefined>(parseIntParam(page.url.searchParams.get("provider")));
@@ -99,6 +106,7 @@
     query = params.get("q") ?? "";
     mediaType = parseTypeParam(params.get("type"));
     genreId = parseIntParam(params.get("genre"));
+    country = parseCountryParam(params.get("country"));
     year = params.get("year") ?? "";
     month = parseMonthParam(params.get("month"));
     providerId = parseIntParam(params.get("provider"));
@@ -115,6 +123,7 @@
     const currentQuery = query;
     const currentType = mediaType;
     const currentGenre = genreId;
+    const currentCountry = country;
     const currentYear = year.trim();
     const currentMonth = month;
     const currentProvider = providerId;
@@ -139,6 +148,8 @@
       else params.delete("type");
       if (currentGenre) params.set("genre", String(currentGenre));
       else params.delete("genre");
+      if (currentCountry) params.set("country", currentCountry);
+      else params.delete("country");
       if (validYear) params.set("year", validYear);
       else params.delete("year");
       if (currentMonth) params.set("month", String(currentMonth));
@@ -167,6 +178,7 @@
         query: currentQuery,
         mediaType: currentType,
         genreId: currentGenre,
+        country: currentCountry || undefined,
         year: validYear,
         month: currentMonth,
         providerId: currentProvider,
@@ -205,6 +217,7 @@
     bind:query
     bind:mediaType
     bind:genreId
+    bind:country
     bind:year
     bind:month
     bind:sort

@@ -7,6 +7,7 @@ export interface SearchFilterOptions {
   query: string;
   mediaType: "all" | MediaType;
   genreId?: number;
+  country?: string;
   year?: string;
   month?: number;
   providerId?: number;
@@ -58,6 +59,7 @@ export function buildDiscoverParams(
     // Without a vote floor, rating sort is topped by titles with a single 10/10 vote.
     "vote_count.gte": opts.sort !== "rating" ? undefined : since || monthRange ? 20 : 200,
     with_genres: opts.genreId,
+    with_origin_country: opts.country?.trim().toUpperCase() || undefined,
     with_watch_providers: opts.providerId,
     watch_region: opts.providerId ? "US" : undefined,
     with_companies: opts.companyIds?.join("|") || undefined,
@@ -94,6 +96,7 @@ export async function searchOrDiscover(
 ): Promise<{ items: MediaItem[]; isDemo: boolean; hasMore: boolean }> {
   const q = opts.query.trim();
   const companies = opts.companyIds ?? [];
+  const country = opts.country?.trim().toUpperCase() || undefined;
   const monthRange = monthDateRange(opts.month, opts.year);
   const matchesDate = (releaseDate: string, since?: string): boolean => {
     if (monthRange) {
@@ -107,8 +110,9 @@ export async function searchOrDiscover(
   if (!apiKey.trim()) {
     const since = monthRange || opts.year ? undefined : periodStart(opts.period);
     const filtered = DEMO_DETAILS.filter((item) => {
-      // All four open movies in the demo catalog are Blender Foundation productions.
+      // All four open movies in the demo catalog are Blender Foundation (NL) productions.
       if (companies.length && !companies.includes(6908)) return false;
+      if (country && country !== "NL") return false;
       if (opts.mediaType !== "all" && item.mediaType !== opts.mediaType) return false;
       if (opts.genreId && !item.genreIds.includes(opts.genreId)) return false;
       if (!matchesDate(item.releaseDate, since)) return false;
@@ -141,15 +145,41 @@ export async function searchOrDiscover(
     if (monthRange || opts.year) {
       items = items.filter((i) => matchesDate(i.releaseDate));
     }
-    // Title search omits production credits. Check only candidates left after local filters.
-    if (companies.length) {
-      const matches = await Promise.all(items.map((item) => runDetailSlot(async () => {
-        signal?.throwIfAborted();
-        const detail = await tmdbGet<{ production_companies?: { id: number }[] }>(
-          apiKey, `/${item.mediaType}/${item.id}`,
-        );
-        return detail.production_companies?.some(({ id }) => companies.includes(id));
-      })));
+    // Title search omits production credits (and movies omit origin_country). Check only remaining candidates.
+    if (companies.length || country) {
+      const rawOrigins = new Map<string, string[]>();
+      for (const raw of data.results ?? []) {
+        const type = raw.media_type === "movie" || raw.media_type === "tv"
+          ? raw.media_type
+          : opts.mediaType === "all" ? undefined : opts.mediaType;
+        if (type && Array.isArray(raw.origin_country) && raw.origin_country.length > 0) {
+          rawOrigins.set(`${type}:${raw.id}`, raw.origin_country);
+        }
+      }
+      const matches = await Promise.all(items.map((item) => {
+        const inlineCountries = rawOrigins.get(`${item.mediaType}:${item.id}`);
+        if (!companies.length && country && inlineCountries) {
+          return Promise.resolve(inlineCountries.includes(country));
+        }
+        return runDetailSlot(async () => {
+          signal?.throwIfAborted();
+          const detail = await tmdbGet<{
+            production_companies?: { id: number }[];
+            origin_country?: string[];
+            production_countries?: { iso_3166_1: string }[];
+          }>(apiKey, `/${item.mediaType}/${item.id}`);
+          if (companies.length && !detail.production_companies?.some(({ id }) => companies.includes(id))) {
+            return false;
+          }
+          if (country) {
+            const countries = detail.origin_country?.length
+              ? detail.origin_country
+              : (detail.production_countries ?? []).map((c) => c.iso_3166_1);
+            if (!countries.includes(country)) return false;
+          }
+          return true;
+        });
+      }));
       items = items.filter((_, i) => matches[i]);
     }
     if (opts.hdOnly) {

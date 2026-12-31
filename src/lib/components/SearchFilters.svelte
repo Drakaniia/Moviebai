@@ -4,6 +4,7 @@
   import Toggle from "#lib/components/ui/Toggle.svelte";
   import StudioRow from "#lib/components/StudioRow.svelte";
   import { COMMON_GENRES, type PeriodKey, type SortKey } from "#lib/tmdb";
+  import { REGION_OPTIONS } from "#lib/upcoming";
   import type { MediaType } from "#lib/types";
 
   const SORTS = [
@@ -37,6 +38,7 @@
     query = $bindable(),
     mediaType = $bindable(),
     genreId = $bindable(),
+    country = $bindable(),
     year = $bindable(),
     month = $bindable(),
     sort = $bindable(),
@@ -50,6 +52,7 @@
     query: string;
     mediaType: "all" | MediaType;
     genreId: number | undefined;
+    country: string;
     year: string;
     month: number | undefined;
     sort: SortKey;
@@ -94,6 +97,13 @@
       items={[{ label: "All Genres", value: "" }, ...COMMON_GENRES.map((g) => ({ label: g.name, value: String(g.id) }))]}
       onselect={(v) => (genreId = v ? Number(v) : undefined)}
     >{COMMON_GENRES.find((g) => g.id === genreId)?.name ?? "All Genres"}</Menu>
+
+    <Menu
+      label="Filter by country"
+      selected={country}
+      items={[{ label: "All Countries", value: "" }, ...REGION_OPTIONS.map((r) => ({ label: r.name, value: r.code }))]}
+      onselect={(v) => (country = v)}
+    >{REGION_OPTIONS.find((r) => r.code === country)?.name ?? "All Countries"}</Menu>
 
     <Menu
       label="Sort by"

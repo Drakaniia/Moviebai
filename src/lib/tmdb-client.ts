@@ -15,6 +15,7 @@ export interface TmdbRawItem {
   first_air_date?: string;
   vote_average?: number;
   genre_ids?: number[];
+  origin_country?: string[];
 }
 
 export type TmdbImageSize = "w185" | "w342" | "w500" | "w780" | "w1280" | "original";

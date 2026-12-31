@@ -154,6 +154,84 @@ describe("buildDiscoverParams", () => {
     const tvHdMonth = buildDiscoverParams("tv", { query: "", mediaType: "tv", month: 12, hdOnly: true }, now);
     assert.equal(tvHdMonth["first_air_date.gte"], "2026-12-01");
     assert.equal(tvHdMonth["first_air_date.lte"], "2026-12-11");
+
+    assert.equal(buildDiscoverParams("movie", { query: "", mediaType: "movie", country: "kr" }, now).with_origin_country, "KR");
+    assert.equal(buildDiscoverParams("tv", { query: "", mediaType: "tv", country: "" }, now).with_origin_country, undefined);
+  });
+});
+
+describe("searchOrDiscover country filter", () => {
+  it("filters text search by origin_country and reuses inline TV origins or one shared detail fetch", async () => {
+    clearTmdbCache();
+    const realFetch = globalThis.fetch;
+    const paths: string[] = [];
+    globalThis.fetch = (async (url: string) => {
+      const u = new URL(url);
+      paths.push(u.pathname);
+      if (u.pathname === "/3/search/multi") {
+        return new Response(JSON.stringify({
+          results: [
+            { id: 1, media_type: "tv", name: "KR Show", origin_country: ["KR"] },
+            { id: 2, media_type: "tv", name: "US Show", origin_country: ["US"] },
+            { id: 3, media_type: "movie", title: "KR Movie" },
+            { id: 4, media_type: "movie", title: "JP Movie" },
+          ],
+          total_pages: 1,
+        }));
+      }
+      if (u.pathname === "/3/movie/3") {
+        return new Response(JSON.stringify({
+          origin_country: ["KR"],
+          production_companies: [{ id: 10 }],
+        }));
+      }
+      if (u.pathname === "/3/movie/4") {
+        return new Response(JSON.stringify({
+          production_countries: [{ iso_3166_1: "JP" }],
+          production_companies: [{ id: 20 }],
+        }));
+      }
+      if (u.pathname === "/3/tv/1") {
+        return new Response(JSON.stringify({
+          origin_country: ["KR"],
+          production_companies: [{ id: 10 }],
+        }));
+      }
+      if (u.pathname === "/3/tv/2") {
+        return new Response(JSON.stringify({
+          origin_country: ["US"],
+          production_companies: [{ id: 10 }],
+        }));
+      }
+      return new Response(JSON.stringify({ results: [], total_pages: 1 }));
+    }) as typeof fetch;
+    try {
+      const demoNone = await searchOrDiscover("", { query: "", mediaType: "all", country: "KR" });
+      assert.equal(demoNone.items.length, 0);
+      const demoNl = await searchOrDiscover("", { query: "", mediaType: "all", country: "nl" });
+      assert.ok(demoNl.items.length > 0);
+
+      const res = await searchOrDiscover("key", { query: "show", mediaType: "all", country: "KR" });
+      assert.deepEqual(res.items.map((i) => `${i.mediaType}:${i.id}`), ["tv:1", "movie:3"]);
+      assert.ok(!paths.includes("/3/tv/1") && !paths.includes("/3/tv/2"), "skips detail calls for inline TV origins");
+
+      clearTmdbCache();
+      paths.length = 0;
+      const combined = await searchOrDiscover("key", {
+        query: "show",
+        mediaType: "all",
+        country: "KR",
+        companyIds: [10],
+      });
+      assert.deepEqual(combined.items.map((i) => `${i.mediaType}:${i.id}`), ["tv:1", "movie:3"]);
+      assert.equal(paths.filter((p) => p === "/3/movie/3").length, 1, "shares one detail fetch for company and country");
+
+      const jp = await searchOrDiscover("key", { query: "show", mediaType: "all", country: "JP" });
+      assert.deepEqual(jp.items.map((i) => `${i.mediaType}:${i.id}`), ["movie:4"]);
+    } finally {
+      globalThis.fetch = realFetch;
+      clearTmdbCache();
+    }
   });
 });
 
